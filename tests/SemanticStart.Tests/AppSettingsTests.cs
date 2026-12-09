@@ -26,4 +26,25 @@ public sealed class AppSettingsTests
     {
         Assert.True(AppSettingsService.IsStartupApproved(null));
     }
+
+    [Theory]
+    [InlineData("\"C:\\SemanticStart\\SemanticStart.App.exe\" --startup", 2, true)]
+    [InlineData("\"C:\\SemanticStart\\SemanticStart.App.exe\"", 2, true)]
+    [InlineData("\"c:\\semanticstart\\semanticstart.app.exe\" --startup", 2, true)]
+    [InlineData("\"C:\\SemanticStart\\SemanticStart.App.exe\" --startup", 3, false)]
+    [InlineData("\"C:\\Other\\SemanticStart.App.exe\" --startup", 2, false)]
+    [InlineData(null, 2, false)]
+    public void LegacyMigrationRequiresAnEnabledRegistrationForThisExecutable(string? command, byte approval, bool expected)
+    {
+        Assert.Equal(expected, AppSettingsService.ShouldMigrateLegacyStartup(
+            command, "C:\\SemanticStart\\SemanticStart.App.exe", new byte[] { approval, 0, 0, 0 }));
+    }
+
+    [Fact]
+    public void LegacyRegistrationWithoutApprovalIsMigrated()
+    {
+        Assert.True(AppSettingsService.ShouldMigrateLegacyStartup(
+            "\"C:\\SemanticStart\\SemanticStart.App.exe\" --startup",
+            "C:\\SemanticStart\\SemanticStart.App.exe", null));
+    }
 }

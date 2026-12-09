@@ -200,6 +200,12 @@ whether to start at sign-in, and whether to look up documentation online while i
 default); choosing **Build index** builds the index (downloading the ~90 MB embedding model once).
 Everything can be changed later in Settings.
 
+**Start SemanticStart when I sign in** uses a per-user Task Scheduler logon trigger with no
+configured delay, rather than a Run registry entry that Windows may defer. It runs without
+elevation or a stored password. Existing enabled Run registrations migrate automatically on
+launch; disabled registrations stay disabled. Turn it off in Settings, or disable the
+`SemanticStart-<user SID>` task in Task Scheduler.
+
 | Key / mouse | Action |
 |---|---|
 | `Win+Alt+.` | Open the overlay (configurable) |

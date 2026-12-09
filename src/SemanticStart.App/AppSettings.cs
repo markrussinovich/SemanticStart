@@ -139,35 +139,36 @@ public sealed class AppSettingsService
 
     private static bool IsLaunchAtLoginEnabled()
     {
+        var legacyEnabled = false;
         try
         {
+            var executable = CurrentExecutablePath();
+            if (string.IsNullOrWhiteSpace(executable))
+                return false;
+
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
             var registered = key?.GetValue(RunValueName) as string;
-            var executable = CurrentExecutablePath();
-            if (string.IsNullOrWhiteSpace(registered) || string.IsNullOrWhiteSpace(executable))
-                return false;
-
             using var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedKeyPath, writable: false);
-            if (!IsStartupApproved(approved?.GetValue(RunValueName)))
+            legacyEnabled = ShouldMigrateLegacyStartup(registered, executable, approved?.GetValue(RunValueName));
+
+            using var task = new StartupTask();
+            var taskEnabled = task.IsEnabled(executable);
+            if (taskEnabled.HasValue)
+                return taskEnabled.Value;
+
+            if (!legacyEnabled)
                 return false;
 
-            var expected = BuildStartupCommand(executable);
-            if (string.Equals(registered, expected, StringComparison.OrdinalIgnoreCase))
-                return true;
-
-            // Migrate registrations written before startup launches carried an explicit marker.
-            if (string.Equals(registered, QuoteArgument(executable), StringComparison.OrdinalIgnoreCase))
-            {
-                SetLaunchAtLogin(enabled: true);
-                return true;
-            }
-
-            return false;
+            // Register first: a failed migration must leave the working Run entry intact.
+            task.Register(executable);
+            DeleteLegacyStartup();
+            Log.Info("Migrated login registration to a logon-triggered scheduled task.");
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to read startup registration");
-            return false;
+            return legacyEnabled;
         }
     }
 
@@ -175,23 +176,24 @@ public sealed class AppSettingsService
     {
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
+            using var task = new StartupTask();
             if (enabled)
             {
                 var exe = CurrentExecutablePath();
                 if (!string.IsNullOrWhiteSpace(exe))
                 {
-                    key.SetValue(RunValueName, BuildStartupCommand(exe));
+                    task.Register(exe);
+                    DeleteLegacyStartup();
 
-                    // Task Manager records disabled startup entries separately from the Run key.
-                    // Re-enabling the checkbox is an explicit request to clear that veto.
+                    // Re-enabling the checkbox is an explicit request to clear the old Run veto.
                     using var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedKeyPath, writable: true);
                     approved?.DeleteValue(RunValueName, throwOnMissingValue: false);
                 }
             }
             else
             {
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+                task.Delete();
+                DeleteLegacyStartup();
             }
         }
         catch (Exception ex)
@@ -202,6 +204,17 @@ public sealed class AppSettingsService
 
     internal static string BuildStartupCommand(string executablePath)
         => $"{QuoteArgument(executablePath)} --startup";
+
+    internal static bool ShouldMigrateLegacyStartup(string? registered, string executable, object? approval)
+        => IsStartupApproved(approval)
+            && (string.Equals(registered, BuildStartupCommand(executable), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(registered, QuoteArgument(executable), StringComparison.OrdinalIgnoreCase));
+
+    private static void DeleteLegacyStartup()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+        key?.DeleteValue(RunValueName, throwOnMissingValue: false);
+    }
 
     internal static bool IsStartupApproved(object? value)
         => value is not byte[] { Length: > 0 } bytes || bytes[0] != 3;
