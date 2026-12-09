@@ -22,6 +22,18 @@ namespace SemanticStart.Tests;
 public sealed class ResultCardBindingTests
 {
     [Fact]
+    public void MostUsedLabelIsBoundToTheDisplayedResultsMode()
+    {
+        var document = XDocument.Load(OverlayXamlPath());
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var label = Assert.Single(document.Descendants(), e => (string?)e.Attribute(x + "Name") == "MostUsedLabel");
+        Assert.Equal("Most used", (string?)label.Attribute("Text"));
+        Assert.Equal("{Binding IsShowingMostUsed, Converter={StaticResource BoolToVisible}}",
+            (string?)label.Attribute("Visibility"));
+        Assert.NotNull(typeof(OverlayViewModel).GetProperty(nameof(OverlayViewModel.IsShowingMostUsed)));
+    }
+
+    [Fact]
     public void EveryBindingInTheResultCardNamesAPropertyOnTheItem()
     {
         var template = ResultCardTemplate();

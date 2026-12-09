@@ -260,28 +260,50 @@ public sealed class OverlayViewModel : ObservableObject
     /// </summary>
     internal const string EmptyIndexStatus = "The index hasn't been built yet. Open Settings from the tray icon and choose Build index.";
 
-    private readonly SemanticSearchService _searchService;
-    private readonly IconProvider _iconProvider;
-    private readonly AppSettings _settings;
+    private readonly Func<string, int, CancellationToken, Task<IReadOnlyList<SearchHit>>> _search;
+    private readonly Func<Entity, LaunchOptions, CancellationToken, Task> _launch;
+    private readonly Func<Entity, CancellationToken, Task<ImageSource?>> _loadIcon;
+    private readonly Func<(int Count, bool IsIndexing)> _indexState;
+    private readonly Dispatcher _dispatcher;
     private readonly SearchDebouncer _debouncer;
+    private CancellationTokenSource? _searchCancellation;
+    private int _resultLimit;
+    private long _contextVersion;
+    private bool _isActive;
+    private bool _isLaunching;
 
     /// <summary>
     /// The query the visible results were produced from. Compared against the current text before
     /// launching, so a keystroke that is still inside the debounce window cannot be acted on with
     /// the previous query's selection.
     /// </summary>
-    private string _resultsQuery = string.Empty;
+    private string? _resultsQuery;
     private string _query = string.Empty;
     private string _status = IdleStatus;
     private int _selectedIndex = -1;
     private bool _isSearching;
     private bool _isResultsActive;
+    private bool _isShowingMostUsed;
 
     public OverlayViewModel(SemanticSearchService searchService, IconProvider iconProvider, AppSettings settings)
+        : this(settings, searchService.SearchAsync, searchService.LaunchAsync, iconProvider.GetIconAsync,
+            () => (searchService.Count, searchService.IsIndexing))
     {
-        _searchService = searchService;
-        _iconProvider = iconProvider;
-        _settings = settings;
+    }
+
+    internal OverlayViewModel(
+        AppSettings settings,
+        Func<string, int, CancellationToken, Task<IReadOnlyList<SearchHit>>> search,
+        Func<Entity, LaunchOptions, CancellationToken, Task> launch,
+        Func<Entity, CancellationToken, Task<ImageSource?>> loadIcon,
+        Func<(int Count, bool IsIndexing)> indexState)
+    {
+        _search = search;
+        _launch = launch;
+        _loadIcon = loadIcon;
+        _indexState = indexState;
+        _dispatcher = Dispatcher.CurrentDispatcher;
+        _resultLimit = settings.ResultLimit;
         _debouncer = new SearchDebouncer(
             TimeSpan.FromMilliseconds(settings.SearchDebounceMilliseconds),
             IsEditingKeyHeldAsync);
@@ -296,6 +318,7 @@ public sealed class OverlayViewModel : ObservableObject
         {
             if (!SetProperty(ref _query, value))
                 return;
+            InvalidateSearch();
             DebounceSearch();
         }
     }
@@ -345,43 +368,86 @@ public sealed class OverlayViewModel : ObservableObject
         private set => SetProperty(ref _isSearching, value);
     }
 
+    public bool IsShowingMostUsed
+    {
+        get => _isShowingMostUsed;
+        private set => SetProperty(ref _isShowingMostUsed, value);
+    }
+
     public async Task SearchNowAsync(string query, CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested || !string.Equals(query, Query, StringComparison.Ordinal))
+            return;
+
+        CancelSearch();
+        var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _searchCancellation = source;
+        var token = source.Token;
+        var version = _contextVersion;
+        bool IsCurrent() => !token.IsCancellationRequested && version == _contextVersion
+            && ReferenceEquals(_searchCancellation, source);
+
+        _resultsQuery = null;
         IsSearching = true;
         try
         {
-            var hits = string.IsNullOrWhiteSpace(query)
-                ? Array.Empty<SearchHit>()
-                : await _searchService.SearchAsync(query, _settings.ResultLimit, cancellationToken);
+            var hits = await _search(query, _resultLimit, token);
+            if (!IsCurrent())
+                return;
 
             Results.Clear();
             foreach (var hit in hits)
                 Results.Add(new SearchResultItem(hit));
 
             _resultsQuery = query;
+            IsShowingMostUsed = Results.Count > 0 && string.IsNullOrWhiteSpace(query);
             SelectedIndex = Results.Count > 0 ? 0 : -1;
             IsResultsActive = false;
-            Status = _searchService.IsIndexing
-                ? _searchService.Count == 0
+            var (count, isIndexing) = _indexState();
+            Status = isIndexing
+                ? count == 0
                     ? "Discovering apps; search will be available shortly."
                     : "Indexing in background; results may be incomplete."
                 : Results.Count == 0
-                ? string.IsNullOrWhiteSpace(query) ? IdleStatus : _searchService.Count == 0 ? EmptyIndexStatus : NoMatchStatus
+                ? count == 0 ? EmptyIndexStatus : string.IsNullOrWhiteSpace(query)
+                    ? "Launch apps from search to see your most-used entries here."
+                    : NoMatchStatus
                 : string.Empty;
-            _ = LoadIconsAsync(cancellationToken);
+            _ = LoadIconsAsync(token);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Search failed");
-            Status = "Search failed; see log for details.";
+            if (IsCurrent())
+                Status = "Search failed; see log for details.";
         }
         finally
         {
-            IsSearching = false;
+            if (ReferenceEquals(_searchCancellation, source))
+                IsSearching = false;
         }
+    }
+
+    public Task ShowAsync()
+    {
+        _isActive = true;
+        InvalidateSearch();
+        return SearchNowAsync(Query, CancellationToken.None);
+    }
+
+    public void ApplyResultLimit(int limit)
+    {
+        limit = Math.Clamp(limit, 3, 20);
+        if (_resultLimit == limit)
+            return;
+
+        _resultLimit = limit;
+        InvalidateSearch();
+        if (_isActive)
+            _ = SearchNowAsync(Query, CancellationToken.None);
     }
 
     public void MoveSelection(int delta)
@@ -392,15 +458,32 @@ public sealed class OverlayViewModel : ObservableObject
     }
 
     public async Task LaunchSelectedAsync(LaunchOptions options, CancellationToken cancellationToken = default)
-    {
-        // Waiting for the query to settle means the visible list can lag the text box by up to the
-        // debounce interval, and pressing Enter in that window would launch the previous query's
-        // answer. Settle first, then act on what the user can actually see.
-        await FlushPendingSearchAsync(cancellationToken);
+        => await TryLaunchSelectedAsync(options, cancellationToken);
 
-        if (SelectedItem is null)
-            return;
-        await _searchService.LaunchAsync(SelectedItem.Entity, options, cancellationToken);
+    internal async Task<bool> TryLaunchSelectedAsync(LaunchOptions options, CancellationToken cancellationToken = default)
+    {
+        if (_isLaunching)
+            return false;
+
+        _isLaunching = true;
+        var version = _contextVersion;
+        try
+        {
+            // Flush pending text before launching, but abandon this activation if typing,
+            // settings, or dismissal changed its context while the search was running.
+            await FlushPendingSearchAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (version != _contextVersion || IsSearching
+                || !string.Equals(_resultsQuery, Query, StringComparison.Ordinal) || SelectedItem is not { } item)
+                return false;
+
+            await _launch(item.Entity, options, cancellationToken);
+            return version == _contextVersion;
+        }
+        finally
+        {
+            _isLaunching = false;
+        }
     }
 
     /// <summary>
@@ -417,11 +500,11 @@ public sealed class OverlayViewModel : ObservableObject
 
     public void Clear()
     {
-        _debouncer.Cancel();
+        _isActive = false;
+        InvalidateSearch();
         _query = string.Empty;
         OnPropertyChanged(nameof(Query));
         Results.Clear();
-        _resultsQuery = string.Empty;
         SelectedIndex = -1;
         IsResultsActive = false;
         Status = IdleStatus;
@@ -434,9 +517,31 @@ public sealed class OverlayViewModel : ObservableObject
     /// never paid by someone who has finished. <see cref="SearchDebouncer"/> holds the reasoning
     /// about when that pause has arrived.
     /// </summary>
-    private void DebounceSearch() =>
-        _debouncer.Schedule(token => System.Windows.Application.Current.Dispatcher
-            .InvokeAsync(() => SearchNowAsync(Query, token)).Task.Unwrap());
+    private void DebounceSearch()
+    {
+        var query = Query;
+        var version = _contextVersion;
+        _debouncer.Schedule(token => _dispatcher.InvokeAsync(
+            () => version == _contextVersion ? SearchNowAsync(query, token) : Task.CompletedTask,
+            DispatcherPriority.Normal, token).Task.Unwrap());
+    }
+
+    private void InvalidateSearch()
+    {
+        _contextVersion++;
+        _debouncer.Cancel();
+        CancelSearch();
+        _resultsQuery = null;
+        IsShowingMostUsed = false;
+        IsSearching = false;
+    }
+
+    private void CancelSearch()
+    {
+        _searchCancellation?.Cancel();
+        _searchCancellation?.Dispose();
+        _searchCancellation = null;
+    }
 
     /// <summary>
     /// Whether a key that edits text by repeating is down. Backspace and Delete are the whole set
@@ -444,8 +549,8 @@ public sealed class OverlayViewModel : ObservableObject
     /// from the keyboard rather than tracked from key events, so that a key-up lost to a focus
     /// change cannot leave the search waiting for a release that has already happened.
     /// </summary>
-    private static async Task<bool> IsEditingKeyHeldAsync(CancellationToken cancellationToken) =>
-        await System.Windows.Application.Current.Dispatcher.InvokeAsync(
+    private async Task<bool> IsEditingKeyHeldAsync(CancellationToken cancellationToken) =>
+        await _dispatcher.InvokeAsync(
             () => Keyboard.IsKeyDown(Key.Back) || Keyboard.IsKeyDown(Key.Delete),
             DispatcherPriority.Input,
             cancellationToken).Task;
@@ -460,9 +565,12 @@ public sealed class OverlayViewModel : ObservableObject
     {
         try
         {
-            var icon = await _iconProvider.GetIconAsync(item.Entity, cancellationToken);
+            var icon = await _loadIcon(item.Entity, cancellationToken);
             if (!cancellationToken.IsCancellationRequested)
                 item.Icon = icon;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

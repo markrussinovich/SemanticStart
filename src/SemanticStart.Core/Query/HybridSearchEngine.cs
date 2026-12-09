@@ -108,7 +108,14 @@ public sealed class HybridSearchEngine : ISearchEngine
         }
 
         if (string.IsNullOrWhiteSpace(query))
-            return MostUsed(snapshot, limit);
+        {
+            // Launches update usage without rebuilding the catalog. SQLite reads synchronously,
+            // so keep this small refresh (and any wait for its writer) off the UI thread.
+            var usage = await Task.Run(
+                () => _store.GetUsageStatsAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return MostUsed(snapshot with { Usage = usage }, limit);
+        }
 
         query = query.Trim();
 

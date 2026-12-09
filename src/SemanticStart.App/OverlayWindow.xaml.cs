@@ -85,6 +85,7 @@ public partial class OverlayWindow : Window
         Activate();
         SearchBox.Focus();
         SearchBox.SelectAll();
+        _ = _viewModel.ShowAsync();
     }
 
     /// <summary>
@@ -192,8 +193,8 @@ public partial class OverlayWindow : Window
                     RunAsAdministrator = modifiers.HasFlag(ModifierKeys.Control) && !modifiers.HasFlag(ModifierKeys.Shift),
                     OpenContainingFolder = modifiers.HasFlag(ModifierKeys.Control) && modifiers.HasFlag(ModifierKeys.Shift),
                 };
-                await _viewModel.LaunchSelectedAsync(options);
-                HideAndReset();
+                if (await _viewModel.TryLaunchSelectedAsync(options))
+                    HideAndReset();
                 e.Handled = true;
             }
         }
@@ -357,8 +358,8 @@ public partial class OverlayWindow : Window
                     RunAsAdministrator = modifiers.HasFlag(ModifierKeys.Control) && !modifiers.HasFlag(ModifierKeys.Shift),
                     OpenContainingFolder = modifiers.HasFlag(ModifierKeys.Control) && modifiers.HasFlag(ModifierKeys.Shift),
                 };
-                await _viewModel.LaunchSelectedAsync(options);
-                HideAndReset();
+                if (await _viewModel.TryLaunchSelectedAsync(options))
+                    HideAndReset();
             }
         }
         catch (Exception ex)

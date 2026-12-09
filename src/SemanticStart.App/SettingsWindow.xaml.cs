@@ -16,6 +16,8 @@ public partial class SettingsWindow : Window
     private bool _loading;
     private bool _setupMode;
 
+    public event Action<AppSettings>? SettingsSaved;
+
     public SettingsWindow(
         AppSettingsService settingsService,
         SemanticSearchService searchService,
@@ -294,6 +296,7 @@ public partial class SettingsWindow : Window
         };
         _settingsService.Save(_settings);
         _activationManager.ApplySettings(_settings);
+        SettingsSaved?.Invoke(_settings);
         HotKeyBox.HotKey = _settings.HotKey;
         _dirty = false;
         UpdateSaveState();
