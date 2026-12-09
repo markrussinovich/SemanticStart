@@ -29,21 +29,26 @@ public sealed class OverlayViewModelTests
         Assert.Equal(0, viewModel.SelectedIndex);
         Assert.False(viewModel.IsResultsActive);
         Assert.Equal((string.Empty, limit), calls[^1]);
+        Assert.True(viewModel.IsShowingMostUsed);
 
         viewModel.Query = "never-launched";
+        Assert.False(viewModel.IsShowingMostUsed);
         await viewModel.FlushPendingSearchAsync();
         Assert.Equal("never-launched", Assert.Single(viewModel.Results).Entity.Id);
+        Assert.False(viewModel.IsShowingMostUsed);
         Assert.Equal(("never-launched", limit), calls[^1]);
 
         viewModel.Query = " ";
         await viewModel.FlushPendingSearchAsync();
         Assert.Equal(limit, viewModel.Results.Count);
         Assert.Equal((" ", limit), calls[^1]);
+        Assert.True(viewModel.IsShowingMostUsed);
 
         viewModel.Query = "";
         await viewModel.FlushPendingSearchAsync();
         Assert.Equal(limit, viewModel.Results.Count);
         viewModel.Clear();
+        Assert.False(viewModel.IsShowingMostUsed);
     });
 
     [Fact]
@@ -121,6 +126,7 @@ public sealed class OverlayViewModelTests
         Assert.Empty(viewModel.Results);
         Assert.Equal(-1, viewModel.SelectedIndex);
         Assert.StartsWith(message, viewModel.Status);
+        Assert.False(viewModel.IsShowingMostUsed);
         viewModel.Clear();
     });
 
@@ -157,6 +163,7 @@ public sealed class OverlayViewModelTests
         clearing.Completion.SetResult([Hit("frequent")]);
         await cleared;
         Assert.Equal("other", Assert.Single(viewModel.Results).Entity.Id);
+        Assert.False(viewModel.IsShowingMostUsed);
         viewModel.Clear();
     });
 

@@ -131,8 +131,14 @@
                      TextChanged="SearchBox_TextChanged"
                      Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" />
 
-            <TextBlock Grid.Row="2" Text="Apps, settings, and features" Margin="4,22,0,8"
-                       FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource HeaderTextBrush}" />
+            <StackPanel Grid.Row="2" Margin="4,22,0,8">
+                <TextBlock Text="Apps, settings, and features"
+                           FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource HeaderTextBrush}" />
+                <TextBlock x:Name="MostUsedLabel" Text="Most used" Margin="0,2,0,0"
+                           FontFamily="{DynamicResource UiFontSmall}" FontSize="{DynamicResource CaptionFontSize}"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Visibility="{Binding IsShowingMostUsed, Converter={StaticResource BoolToVisible}}" />
+            </StackPanel>
 
             <ListBox x:Name="ResultsList" Grid.Row="3" Margin="0,0,0,4" ItemsSource="{Binding Results}"
                      SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}" Background="Transparent" BorderThickness="0"

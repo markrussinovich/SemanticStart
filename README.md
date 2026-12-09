@@ -200,7 +200,7 @@ whether to start at sign-in, and whether to look up documentation online while i
 default); choosing **Build index** builds the index (downloading the ~90 MB embedding model once).
 Everything can be changed later in Settings.
 
-Opening the overlay shows up to **Results shown** most-used entries (default **8**, configurable
+Opening the overlay shows a **Most used** list with up to **Results shown** entries (default **8**, configurable
 from **3 to 20** in Settings). Ranking blends frequency and recency of launches made through
 SemanticStart, using the existing local usage data; launches outside SemanticStart are not tracked.
 Typing searches the **entire index**, not just these entries, and clearing the query restores the
