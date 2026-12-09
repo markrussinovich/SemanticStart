@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using SemanticStart.Core.Model;
+using SemanticStart.Core.Query;
 using SemanticStart.Core.Storage;
 
 namespace SemanticStart.Tests;
@@ -147,6 +148,81 @@ public sealed class StorageTests : IDisposable
         Assert.Equal("Read-only document.", document.Text);
         Assert.Equal(1, await reader.CountAsync());
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" \t")]
+    public async Task MostUsed_RefreshesPersistedLaunchesWithoutReloadingTheCatalogOrVectors(string query)
+    {
+        var dbPath = Path.Combine(_directory, "usage.sqlite");
+        var vectorPath = Path.Combine(_directory, "usage-vectors.bin");
+        using var store = new SqliteIndexStore(dbPath, vectorPath);
+        await store.InitializeAsync("test-model", 4);
+        var first = CreateEntity("test:first", "First", "first");
+        var second = CreateEntity("test:second", "Second", "second");
+        await store.UpsertAsync(first, [], new SynthesizedProfile
+        {
+            EntityId = first.Id, Summary = "First summary.", Details = "Longer description of the first application.",
+            Tasks = ["edit text"], Category = "Productivity", Generator = "test"
+        }, [1, 0, 0, 0]);
+        await store.UpsertAsync(second, [], null, [0, 1, 0, 0]);
+        using var embeddings = new QueryEmbeddings();
+        var engine = new HybridSearchEngine(store, embeddings);
+        await engine.LoadAsync();
+        Assert.Empty(await engine.SearchAsync(query));
+
+        using var writer = new SqliteIndexStore(dbPath, vectorPath);
+        await writer.InitializeAsync("test-model", 4);
+        // A usage-only read must succeed even when a catalog/vector reload cannot.
+        using (var lockedVectors = new FileStream(vectorPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await writer.RecordLaunchAsync(first.Id);
+            await writer.RecordLaunchAsync(first.Id);
+            await writer.RecordLaunchAsync(second.Id);
+            await writer.RecordLaunchAsync("test:uninstalled");
+            var hits = await engine.SearchAsync(query, 8);
+            Assert.Equal([first.Id, second.Id], hits.Select(h => h.Entity.Id));
+            Assert.All(hits, hit => Assert.Equal("frequently used", hit.MatchReason));
+            Assert.Equal("First summary.", hits[0].Summary);
+            Assert.Equal("Longer description of the first application.", hits[0].Details);
+            Assert.Equal(["edit text"], hits[0].Tasks);
+            Assert.Equal("Productivity", hits[0].Category);
+
+            await writer.RecordLaunchAsync(second.Id);
+            await writer.RecordLaunchAsync(second.Id);
+            Assert.Equal(second.Id, Assert.Single(await engine.SearchAsync(query, 1)).Entity.Id);
+            Assert.Equal(0, embeddings.Batches);
+        }
+
+        var reloaded = new HybridSearchEngine(store, embeddings);
+        Assert.Equal(second.Id, Assert.Single(await reloaded.SearchAsync(query, 1)).Entity.Id);
+    }
+
+    [Theory]
+    [InlineData("Notepad")]
+    [InlineData("write plain text documents")]
+    public async Task MostUsed_DoesNotRestrictTypedSearchToPreviouslyLaunchedEntries(string query)
+    {
+        using var store = new SqliteIndexStore(
+            Path.Combine(_directory, "catalog.sqlite"), Path.Combine(_directory, "catalog-vectors.bin"));
+        await store.InitializeAsync("test-model", 4);
+        var frequent = CreateEntity("test:frequent", "Calculator", "calculator");
+        var unused = CreateEntity("test:unused", "Notepad", "notepad");
+        await store.UpsertAsync(frequent, [], null, [0, 1, 0, 0]);
+        await store.UpsertAsync(unused, [], new SynthesizedProfile
+        {
+            EntityId = unused.Id, Summary = "Write and edit plain text documents.",
+            Tasks = ["write plain text documents"], Generator = "test"
+        }, [1, 0, 0, 0]);
+        await store.RecordLaunchAsync(frequent.Id);
+        using var embeddings = new QueryEmbeddings();
+        var engine = new HybridSearchEngine(store, embeddings);
+        Assert.Equal(frequent.Id, Assert.Single(await engine.SearchAsync("", 1)).Entity.Id);
+        Assert.Equal(unused.Id, Assert.Single(await engine.SearchAsync(query, 1)).Entity.Id);
+        Assert.Equal(frequent.Id, Assert.Single(await engine.SearchAsync("", 1)).Entity.Id);
+    }
+
+    private sealed class QueryEmbeddings() : TestEmbeddingGenerator(_ => [1, 0, 0, 0]);
 
     public void Dispose()
     {

@@ -273,6 +273,7 @@ public partial class App : System.Windows.Application
             // with Build index wherever the user opened it from.
             var setupMode = !_settingsService.Load().SetupCompleted && _searchService.Count == 0 && !_rebuilds.IsRunning;
             _settingsWindow = new SettingsWindow(_settingsService, _searchService, _activationManager, _rebuilds, setupMode);
+            _settingsWindow.SettingsSaved += settings => _overlayViewModel?.ApplyResultLimit(settings.ResultLimit);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
@@ -333,7 +334,8 @@ public partial class App : System.Windows.Application
             using var searchService = new SemanticSearchService(settings);
             var viewModel = new OverlayViewModel(searchService, new IconProvider(), settings);
             await searchService.InitializeAsync(CancellationToken.None);
-            await viewModel.SearchNowAsync("free up disk space", CancellationToken.None);
+            viewModel.Query = "free up disk space";
+            await viewModel.FlushPendingSearchAsync();
 
             Console.WriteLine($"\"free up disk space\" -> {viewModel.Results.Count} results (index: {searchService.Count})");
             for (var i = 0; i < Math.Min(3, viewModel.Results.Count); i++)
