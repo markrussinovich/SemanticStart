@@ -202,6 +202,14 @@ jobs:
       # GitHub exchanges its short-lived OIDC token for an Azure token. The federated credential
       # accepts only this repository's release environment, so there is no Azure password to
       # rotate or steal from repository secrets.
+      - name: Ensure PowerShell Gallery is registered
+        if: env.HAS_SIGNING == 'true'
+        shell: pwsh
+        run: |
+          if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+            Register-PSRepository -Default -ErrorAction Stop
+          }
+
       - name: Log in to Azure for signing
         if: env.HAS_SIGNING == 'true'
         uses: azure/login@935127ca5bb3c4b02c9c2c10060028383878f33f # v3
