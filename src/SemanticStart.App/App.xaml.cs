@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using SemanticStart.Core;
 
@@ -21,6 +22,7 @@ public partial class App : System.Windows.Application
     private volatile bool _shuttingDown;
 
     private const string ActivateSignalName = @"Local\SemanticStart.Activate";
+    private const int AsfwAny = -1;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -30,9 +32,11 @@ public partial class App : System.Windows.Application
         InstallCrashLogging();
         if (e.Args.Any(a => string.Equals(a, "--startup", StringComparison.OrdinalIgnoreCase)))
             Log.Info("Started from the Windows login registration.");
+        TaskbarPin.SetIdentity();
         ThemeService.Initialize(this);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        var interactive = IsInteractiveLaunch(e.Args);
         var mcpMode = e.Args.Any(a => string.Equals(a, "--mcp", StringComparison.OrdinalIgnoreCase));
         if (mcpMode)
         {
@@ -48,7 +52,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        if (!TryAcquireSingleInstance(activateExisting: !mcpMode))
+        if (!TryAcquireSingleInstance(activateExisting: interactive))
         {
             if (mcpMode)
                 return;
@@ -72,7 +76,7 @@ public partial class App : System.Windows.Application
         _activationManager = new ActivationManager(_overlayWindow.Dispatcher, () => _overlayWindow.ShowOverlay(), settings);
         _activationManager.HotKeyRegistered += OnHotKeyRegistered;
         _activationManager.Start();
-        _trayIconService = new TrayIconService(_overlayWindow, () => ShowSettingsWindow(), () => RebuildIndexFromTrayAsync(), () => Shutdown(), settings);
+        _trayIconService = new TrayIconService(_overlayWindow, () => ShowSettingsWindow(), () => ShowSettingsWindow().PinToTaskbar(), () => RebuildIndexFromTrayAsync(), () => Shutdown(), settings);
 
         // Started before the index is loaded on purpose: the scheduler re-checks every minute and
         // declines to do anything while the index is empty, so there is nothing to sequence here.
@@ -83,8 +87,18 @@ public partial class App : System.Windows.Application
             () => _overlayWindow?.IsOpen ?? false);
         _refreshScheduler.Start();
 
-        _ = WarmStartAsync(settings);
+        _ = WarmStartAsync(settings, showOverlay: interactive);
     }
+
+    /// <summary>
+    /// Whether a person started this copy - from the pinned taskbar button, a shortcut, or the exe
+    /// itself - and so is waiting for the search box. Sign-in, MCP, and self-test launches have
+    /// nobody waiting.
+    /// </summary>
+    internal static bool IsInteractiveLaunch(IEnumerable<string> args) =>
+        !args.Any(a => a.Equals("--startup", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--mcp", StringComparison.OrdinalIgnoreCase)
+            || a.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// A background tray app that dies silently is undiagnosable: the user sees only that the
@@ -144,6 +158,10 @@ public partial class App : System.Windows.Application
             {
                 if (activateExisting && EventWaitHandle.TryOpenExisting(ActivateSignalName, out var existing))
                 {
+                    // Windows lets only the process the user just started take the foreground.
+                    // Without passing that on, the running copy's overlay appears without focus
+                    // and typing goes to the window underneath it.
+                    AllowSetForegroundWindow(AsfwAny);
                     existing.Set();
                     existing.Dispose();
                 }
@@ -227,7 +245,7 @@ public partial class App : System.Windows.Application
         await Dispatcher.InvokeAsync(Shutdown);
     }
 
-    private async Task WarmStartAsync(AppSettings settings)
+    private async Task WarmStartAsync(AppSettings settings, bool showOverlay)
     {
         if (_searchService is null)
             return;
@@ -236,7 +254,13 @@ public partial class App : System.Windows.Application
         {
             await _searchService.InitializeAsync(CancellationToken.None);
             if (_searchService.Count > 0)
+            {
+                // Shown once the index has loaded rather than at launch, because until then there
+                // is no telling whether this is a first run, which opens setup instead.
+                if (showOverlay && _overlayWindow is { IsOpen: false })
+                    Dispatcher.Invoke(() => _overlayWindow?.ShowOverlay());
                 return;
+            }
 
             if (!settings.SetupCompleted)
             {
@@ -352,4 +376,7 @@ public partial class App : System.Windows.Application
             return 1;
         }
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 }

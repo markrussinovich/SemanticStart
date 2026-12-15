@@ -135,6 +135,30 @@
                     </Grid>
                 </Border>
 
+                <TextBlock Text="Taskbar" Style="{StaticResource SectionHeader}" />
+
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Search from the taskbar" />
+                                <TextBlock Style="{StaticResource Caption}"
+                                           Text="Pins SemanticStart to the taskbar as a button you can use in place of Windows Search. Its magnifier has a sparkle, so the two are never confused." />
+                            </StackPanel>
+                            <Button x:Name="PinButton" Grid.Column="1" Content="Pin to taskbar" Style="{StaticResource FluentButton}"
+                                    VerticalAlignment="Center" Click="PinButton_Click" />
+                        </Grid>
+                        <TextBlock x:Name="PinStatus" Style="{StaticResource Caption}" Visibility="Collapsed" Margin="0,10,0,0" />
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0">
+                            <Hyperlink Click="TaskbarSettings_Click" Foreground="{DynamicResource AccentTextBrush}" TextDecorations="{x:Null}">Hide Windows Search in taskbar settings</Hyperlink>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+
                 <TextBlock Text="Indexing" Style="{StaticResource SectionHeader}" />
 
                 <Border Style="{StaticResource Card}">

@@ -194,11 +194,13 @@ owner/repository IDs in that subject rather than the repository names. The profi
 
 ## Usage
 
-Run `SemanticStart.App.exe`. It lives in the tray and opens on **Win+Alt+.** — Win, Alt, and the
-period key. On first run the Settings window opens in setup mode so you can review the hotkey,
-whether to start at sign-in, and whether to look up documentation online while indexing (on by
-default); choosing **Build index** builds the index (downloading the ~90 MB embedding model once).
-Everything can be changed later in Settings.
+Run `SemanticStart.App.exe`. It opens the search overlay as soon as its index has loaded, then lives
+in the tray and opens again on **Win+Alt+.** — Win, Alt, and the period key. Running it again, from a
+shortcut or the [taskbar button](#taskbar-button), opens the overlay of the copy already running; the
+copy Windows starts at sign-in stays in the tray. On first run the Settings window opens in setup
+mode instead, so you can review the hotkey, whether to start at sign-in, and whether to look up
+documentation online while indexing (on by default); choosing **Build index** builds the index
+(downloading the ~90 MB embedding model once). Everything can be changed later in Settings.
 
 Opening the overlay shows a **Most used** list with up to **Results shown** entries (default **8**, configurable
 from **3 to 20** in Settings). Ranking blends frequency and recency of launches made through
@@ -231,6 +233,30 @@ entry on the clipboard, which for half of them is not the thing the index stores
 a URI, a Control Panel applet and an MMC snap-in are arguments to a host program, and a packaged
 app's launch target is an AppUserModelId that runs only behind `explorer.exe shell:AppsFolder\`. The
 button copies what you can actually paste and run.
+
+### Taskbar button
+
+SemanticStart can sit on the taskbar as a button you use in place of Windows Search. Its icon is a
+magnifier like the Search button's, with a gold sparkle so the two are never confused. To add it,
+choose **Pin to taskbar** in Settings under **Taskbar**, or in the tray menu. Windows adds new pins at
+the end of the taskbar, so drag the button to the first spot, right after the Windows buttons where
+Search sits. Clicking it opens the overlay, starting SemanticStart first if it is not running; while
+the Settings window is open, it switches to that window instead, as taskbar buttons do.
+
+To make it your only search button, follow **Hide Windows Search in taskbar settings** under the pin
+button and set **Search** to **Hide**. SemanticStart never changes that setting itself. To remove
+the button, right-click it and choose **Unpin from taskbar**. If a copy of SemanticStart in another
+folder is already pinned, pinning asks you to unpin that one first rather than leave two buttons.
+
+Windows' public request for an app to pin itself (`TaskbarManager.RequestPinCurrentAppAsync`) needs
+a Start menu entry and a confirmation prompt, and SemanticStart adds nothing to the Start menu. So
+it adds its shortcut to the same per-user list that the taskbar's own **Pin to taskbar** command
+writes, through an interface Windows does not document that has the same layout on every Windows 11
+build checked, 22000 through 28000. That needs no administrator rights and neither modifies nor
+restarts `explorer.exe`. SemanticStart reads the taskbar back afterwards and reports what actually
+happened. One-click pinning needs Windows 11; on Windows 10, or if Windows declines, it says so, and
+you can pin it by hand by right-clicking the Settings window's taskbar button and choosing **Pin to
+taskbar**.
 
 ### Where descriptions come from
 

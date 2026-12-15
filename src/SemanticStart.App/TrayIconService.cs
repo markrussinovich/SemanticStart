@@ -7,12 +7,13 @@ public sealed class TrayIconService : IDisposable
 {
     private readonly Forms.NotifyIcon _notifyIcon;
 
-    public TrayIconService(OverlayWindow overlay, Action showSettings, Func<Task> rebuildIndex, Action exit, AppSettings settings)
+    public TrayIconService(OverlayWindow overlay, Action showSettings, Action pinToTaskbar, Func<Task> rebuildIndex, Action exit, AppSettings settings)
     {
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Show", null, (_, _) => overlay.Dispatcher.BeginInvoke(() => overlay.ShowOverlay()));
         menu.Items.Add("Rebuild index", null, async (_, _) => await rebuildIndex());
         menu.Items.Add("Settings", null, (_, _) => overlay.Dispatcher.BeginInvoke(showSettings));
+        menu.Items.Add("Pin to taskbar", null, (_, _) => overlay.Dispatcher.BeginInvoke(pinToTaskbar));
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => overlay.Dispatcher.BeginInvoke(exit));
 

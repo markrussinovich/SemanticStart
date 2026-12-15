@@ -1,9 +1,10 @@
 # Draws the SemanticStart mark and packs it into a multi-resolution .ico.
 #
 # The mark is the one the overlay header draws in XAML: a rounded square in the brand accent with a
-# white magnifier on it. It is drawn here rather than exported from a design tool so that every size
-# is rendered at its own resolution instead of being resampled from a single bitmap, which is what
-# keeps the 16px tray icon from turning to mush.
+# white magnifier on it, plus a gold sparkle that only the icon carries, so the pinned taskbar
+# button cannot be mistaken for Windows Search. It is drawn here rather than exported from a design
+# tool so that every size is rendered at its own resolution instead of being resampled from a single
+# bitmap, which is what keeps the 16px tray icon from turning to mush.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File tools\make-icon.ps1
 
@@ -43,10 +44,11 @@ function New-Mark([int]$size) {
     $brush = New-Object Drawing.SolidBrush($accent)
     $g.FillPath($brush, $path)
 
-    # Magnifier: ring plus handle, in white.
-    $cx = $s * 0.435
-    $cy = $s * 0.415
-    $rad = $s * $(if ($small) { 0.215 } else { 0.20 })
+    # Magnifier: ring plus handle, in white, set below and left of centre to leave the top-right
+    # corner free for the sparkle.
+    $cx = $s * 0.41
+    $cy = $s * 0.47
+    $rad = $s * $(if ($small) { 0.20 } else { 0.19 })
     $stroke = $s * $(if ($small) { 0.10 } else { 0.085 })
     $pen = New-Object Drawing.Pen([Drawing.Color]::White, $stroke)
     $pen.StartCap = [Drawing.Drawing2D.LineCap]::Round
@@ -55,9 +57,31 @@ function New-Mark([int]$size) {
 
     # Start the handle on the ring's edge at 45 degrees so it meets the circle instead of floating.
     $k = [Math]::Sqrt(0.5)
-    $g.DrawLine($pen, $cx + ($rad * $k), $cy + ($rad * $k), $s * 0.78, $s * 0.76)
+    $g.DrawLine($pen, $cx + ($rad * $k), $cy + ($rad * $k), $cx + ($s * 0.33), $cy + ($s * 0.33))
 
-    $pen.Dispose(); $brush.Dispose(); $path.Dispose(); $g.Dispose()
+    # Sparkle: a four-point star in that corner. Pinned to the taskbar, this icon stands in for the
+    # Windows Search button, and the sparkle is what stops it passing for that button. Gold rather
+    # than white, so it reads as a mark of its own instead of a stray piece of the magnifier.
+    # Each side is a curve bowed in toward the centre. Below 64px the star grows and its waist
+    # fattens, fully by 24px, because thin arms at taskbar sizes read as a plus sign. The centre
+    # sits on a pixel centre so the arms land on whole pixels instead of smearing across two.
+    $t = [Math]::Min(1.0, [Math]::Max(0.0, (64 - $s) / 40))
+    $sr = $s * (0.15 + (0.04 * $t))
+    $w = $sr * (0.08 + (0.27 * $t))
+    $sx = [Math]::Floor($s * 0.76) + 0.5
+    $sy = [Math]::Floor($s * 0.24) + 0.5
+    $tips = @(0, -1), @(1, 0), @(0, 1), @(-1, 0)
+    $star = New-Object Drawing.Drawing2D.GraphicsPath
+    for ($i = 0; $i -lt 4; $i++) {
+        $a = $tips[$i]; $b = $tips[($i + 1) % 4]
+        $qx = $sx + (($a[0] + $b[0]) * $w); $qy = $sy + (($a[1] + $b[1]) * $w)
+        $star.AddBezier($sx + ($a[0] * $sr), $sy + ($a[1] * $sr), $qx, $qy, $qx, $qy, $sx + ($b[0] * $sr), $sy + ($b[1] * $sr))
+    }
+    $star.CloseFigure()
+    $sparkle = New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(0xFF, 0xFF, 0xD0, 0x4A))
+    $g.FillPath($sparkle, $star)
+
+    $sparkle.Dispose(); $star.Dispose(); $pen.Dispose(); $brush.Dispose(); $path.Dispose(); $g.Dispose()
     return $bmp
 }
 
