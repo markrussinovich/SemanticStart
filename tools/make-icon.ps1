@@ -1,9 +1,7 @@
 # Draws the SemanticStart mark and packs it into a multi-resolution .ico.
 #
-# The mark is the one the overlay header draws in XAML: a rounded square in the brand accent with a
-# white magnifier on it. It is drawn here rather than exported from a design tool so that every size
-# is rendered at its own resolution instead of being resampled from a single bitmap, which is what
-# keeps the 16px tray icon from turning to mush.
+# The magnifier fills the transparent icon like Windows Search, with a gold sparkle to distinguish
+# SemanticStart. Draw each size separately so the ring stays open even in the 16px tray icon.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File tools\make-icon.ps1
 
@@ -13,11 +11,8 @@ Add-Type -AssemblyName System.Drawing
 $out = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src\SemanticStart.App\Assets\SemanticStart.ico'))
 New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
 
-# The light-theme accent the app falls back to when the user has no DWM accent colour. The icon is
-# baked at build time and shown on surfaces the app does not own, so it cannot follow the live theme.
-$accent = [Drawing.Color]::FromArgb(0xFF, 0x00, 0x5F, 0xB8)
-
-$sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
+# Include 30 and 36px for the 24px taskbar button at 125% and 150% scaling.
+$sizes = 16, 20, 24, 30, 32, 36, 40, 48, 64, 128, 256
 
 function New-Mark([int]$size) {
     $bmp = New-Object Drawing.Bitmap($size, $size, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -25,39 +20,51 @@ function New-Mark([int]$size) {
     $g.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
 
-    # Small sizes get a proportionally thicker stroke and no padding. A weight that reads correctly
-    # at 256px lands on half a pixel at 16px and dissolves into the antialiasing.
-    $small = $size -lt 32
     $s = [double]$size
+    $radius = $s * 0.30
+    $center = $s * 0.405
+    $join = $center + $radius * [Math]::Sqrt(0.5)
+    $lens = New-Object Drawing.Drawing2D.GraphicsPath
+    $lens.AddEllipse($center - $radius, $center - $radius, 2 * $radius, 2 * $radius)
+    $lens.StartFigure()
+    $lens.AddLine($join, $join, $s * 0.895, $s * 0.895)
 
-    # Rounded square, at the 0.22 corner ratio the overlay uses (CornerRadius 4 on 18px).
-    $pad = $(if ($small) { 0.0 } else { $s * 0.03 })
-    $box = $s - (2 * $pad)
-    $d = ($box * 0.22) * 2
-    $path = New-Object Drawing.Drawing2D.GraphicsPath
-    $path.AddArc($pad, $pad, $d, $d, 180, 90)
-    $path.AddArc($pad + $box - $d, $pad, $d, $d, 270, 90)
-    $path.AddArc($pad + $box - $d, $pad + $box - $d, $d, $d, 0, 90)
-    $path.AddArc($pad, $pad + $box - $d, $d, $d, 90, 90)
-    $path.CloseFigure()
-    $brush = New-Object Drawing.SolidBrush($accent)
-    $g.FillPath($brush, $path)
+    # The shell uses the same icon in both themes. A dark rim keeps the silver stroke visible on
+    # light taskbars, and a minimum stroke width keeps the smallest frames crisp.
+    $stroke = [Math]::Max(1.85, $s * 0.105)
+    $rim = [Math]::Max(0.7, $s * 0.025)
+    $silver = [Drawing.Drawing2D.LinearGradientBrush]::new($g.VisibleClipBounds,
+        [Drawing.Color]::White, [Drawing.Color]::FromArgb(195, 203, 213), 90.0)
+    $outline = [Drawing.Pen]::new([Drawing.Color]::FromArgb(205, 30, 44, 61), $stroke + 2 * $rim)
+    $pen = [Drawing.Pen]::new($silver, $stroke)
+    foreach ($p in $outline, $pen) {
+        $p.StartCap = [Drawing.Drawing2D.LineCap]::Round
+        $p.EndCap = [Drawing.Drawing2D.LineCap]::Round
+        $g.DrawPath($p, $lens)
+        $p.Dispose()
+    }
+    $silver.Dispose(); $lens.Dispose()
 
-    # Magnifier: ring plus handle, in white.
-    $cx = $s * 0.435
-    $cy = $s * 0.415
-    $rad = $s * $(if ($small) { 0.215 } else { 0.20 })
-    $stroke = $s * $(if ($small) { 0.10 } else { 0.085 })
-    $pen = New-Object Drawing.Pen([Drawing.Color]::White, $stroke)
-    $pen.StartCap = [Drawing.Drawing2D.LineCap]::Round
-    $pen.EndCap = [Drawing.Drawing2D.LineCap]::Round
-    $g.DrawEllipse($pen, $cx - $rad, $cy - $rad, $rad * 2, $rad * 2)
+    # Centre the sparkle on a pixel and give its arms more weight at tray sizes.
+    $sx = [Math]::Floor($s * 0.82) + 0.5
+    $sy = $s - $sx
+    $sr = [Math]::Min($s * 0.165, $sy - 0.75 * $rim)
+    $w = $sr * $(if ($size -lt 32) { 0.32 } else { 0.20 })
+    $tips = @(0, -1), @(1, 0), @(0, 1), @(-1, 0)
+    $star = New-Object Drawing.Drawing2D.GraphicsPath
+    for ($i = 0; $i -lt 4; $i++) {
+        $a = $tips[$i]; $b = $tips[($i + 1) % 4]
+        $qx = $sx + (($a[0] + $b[0]) * $w); $qy = $sy + (($a[1] + $b[1]) * $w)
+        $star.AddBezier($sx + ($a[0] * $sr), $sy + ($a[1] * $sr), $qx, $qy, $qx, $qy, $sx + ($b[0] * $sr), $sy + ($b[1] * $sr))
+    }
+    $star.CloseFigure()
+    $edge = [Drawing.Pen]::new([Drawing.Color]::FromArgb(173, 93, 6), $rim * 1.5)
+    $edge.LineJoin = [Drawing.Drawing2D.LineJoin]::Round
+    $g.DrawPath($edge, $star)
+    $sparkle = New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(255, 208, 74))
+    $g.FillPath($sparkle, $star)
 
-    # Start the handle on the ring's edge at 45 degrees so it meets the circle instead of floating.
-    $k = [Math]::Sqrt(0.5)
-    $g.DrawLine($pen, $cx + ($rad * $k), $cy + ($rad * $k), $s * 0.78, $s * 0.76)
-
-    $pen.Dispose(); $brush.Dispose(); $path.Dispose(); $g.Dispose()
+    $sparkle.Dispose(); $edge.Dispose(); $star.Dispose(); $g.Dispose()
     return $bmp
 }
 

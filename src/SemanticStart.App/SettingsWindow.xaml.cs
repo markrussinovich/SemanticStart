@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -493,5 +494,32 @@ public partial class SettingsWindow : Window
     {
         SaveFromControls();
         Close();
+    }
+
+    /// <summary>
+    /// Only ever on request, and nothing is saved: the taskbar itself records whether the button
+    /// is there, and the user can unpin it the normal way at any time.
+    /// </summary>
+    internal void PinToTaskbar()
+    {
+        PinStatus.Text = TaskbarPin.Pin().Message;
+        PinStatus.Visibility = Visibility.Visible;
+
+        // From the tray menu the page may be scrolled elsewhere, and the result is the only feedback.
+        PinStatus.BringIntoView();
+    }
+
+    private void PinButton_Click(object sender, RoutedEventArgs e) => PinToTaskbar();
+
+    private void TaskbarSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Could not open taskbar settings");
+        }
     }
 }
