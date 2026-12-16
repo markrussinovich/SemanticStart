@@ -126,10 +126,9 @@ public partial class OverlayWindow : Window
         var scale = GetScaleForPoint(cursor);
         var widthPx = (int)Math.Round(Width * scale);
         var heightPx = (int)Math.Round(Height * scale);
-        var marginPx = (int)Math.Round(BottomMarginDip * scale);
 
         var x = work.Left + Math.Max(0, (work.Width - widthPx) / 2);
-        var y = work.Top + Math.Max(0, work.Height - heightPx - marginPx);
+        var y = work.Top + Math.Max(0, work.Height - heightPx);
 
         SetWindowPos(handle, IntPtr.Zero, x, y, widthPx, heightPx, SwpNoZOrder | SwpNoActivate);
     }
@@ -145,7 +144,6 @@ public partial class OverlayWindow : Window
         return VisualTreeHelper.GetDpi(this).DpiScaleX;
     }
 
-    private const double BottomMarginDip = 24;
     private const int MonitorDefaultToNearest = 2;
     private const int MdtEffectiveDpi = 0;
     private const uint SwpNoZOrder = 0x0004;

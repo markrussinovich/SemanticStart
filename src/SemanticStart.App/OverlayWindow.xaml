@@ -98,8 +98,9 @@
         </Style>
     </Window.Resources>
 
+    <!-- The window ends at the work area edge; the transparent bottom inset is the Start-style taskbar gap. -->
     <Border CornerRadius="8" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderBrush}"
-            BorderThickness="1" Padding="12,18,12,12" Margin="14">
+            BorderThickness="1" Padding="12,18,12,12" Margin="14,14,14,12">
         <Border.Effect>
             <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270"
                               Color="{DynamicResource ShadowColor}" Opacity="{DynamicResource ShadowOpacity}" />
