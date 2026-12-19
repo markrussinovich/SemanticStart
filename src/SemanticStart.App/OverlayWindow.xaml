@@ -100,7 +100,7 @@
 
     <!-- The window ends at the work area edge; the transparent bottom inset is the Start-style taskbar gap. -->
     <Border CornerRadius="8" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderBrush}"
-            BorderThickness="1" Padding="12,2,12,12" Margin="14,14,14,12">
+            BorderThickness="1" Padding="12,2,12,6" Margin="14,14,14,12">
         <Border.Effect>
             <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270"
                               Color="{DynamicResource ShadowColor}" Opacity="{DynamicResource ShadowOpacity}" />
@@ -140,6 +140,10 @@
                                FontSize="{DynamicResource SubtitleFontSize}" FontWeight="Bold" Margin="10,0,0,0"
                                VerticalAlignment="Center" Foreground="{DynamicResource HeaderTextBrush}" />
                 </StackPanel>
+                <Button x:Name="SettingsButton" Grid.Column="2" Style="{StaticResource SubtleButton}"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,16,0,0"
+                        Width="32" Height="32" FontSize="15" Content="&#xE713;" ToolTip="Settings"
+                        AutomationProperties.Name="Settings" Click="SettingsButton_Click" />
             </Grid>
 
             <TextBox x:Name="SearchBox" Grid.Row="1" Style="{StaticResource SearchTextBox}"
@@ -293,15 +297,11 @@
                 </ListBox.ItemTemplate>
             </ListBox>
 
-            <!-- Footer: settings on the left, status to its right. -->
             <Grid Grid.Row="4" Margin="2,6,0,0">
                 <Border Height="1" VerticalAlignment="Top" Background="{DynamicResource DividerBrush}" Margin="0,-6,0,0" />
-                <Button x:Name="SettingsButton" Style="{StaticResource SubtleButton}" HorizontalAlignment="Left"
-                        Width="32" Height="32" FontSize="15" Content="&#xE713;" ToolTip="Settings"
-                        Click="SettingsButton_Click" />
                 <TextBlock Text="{Binding Status}" Foreground="{DynamicResource SecondaryTextBrush}"
                            FontFamily="{DynamicResource UiFontSmall}" FontSize="{DynamicResource CaptionFontSize}"
-                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="40,0,4,0" />
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0,4,0" />
             </Grid>
         </Grid>
     </Border>

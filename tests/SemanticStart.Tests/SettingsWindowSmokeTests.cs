@@ -308,7 +308,15 @@ public class SettingsWindowSmokeTests
             }
             overlay.UpdateLayout();
 
+            var settingsButton = (Button)overlay.FindName("SettingsButton");
             var search = (TextBox)overlay.FindName("SearchBox");
+            var settingsBounds = settingsButton.TransformToAncestor(overlay).TransformBounds(
+                new Rect(settingsButton.RenderSize));
+            var searchBounds = search.TransformToAncestor(overlay).TransformBounds(new Rect(search.RenderSize));
+            Assert.True(settingsBounds.Left + settingsBounds.Width / 2 > overlay.ActualWidth / 2
+                && settingsBounds.Bottom < searchBounds.Top,
+                "The Settings button should be in the top-right header, above the search field.");
+
             var placeholder = (TextBlock)search.Template.FindName("Placeholder", search);
             var placeholderLeft = placeholder.TransformToAncestor(search).Transform(new Point()).X
                 + placeholder.Padding.Left;
