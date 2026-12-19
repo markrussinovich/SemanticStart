@@ -152,7 +152,7 @@ public sealed class StorageTests : IDisposable
     [Theory]
     [InlineData("")]
     [InlineData(" \t")]
-    public async Task MostUsed_RefreshesPersistedLaunchesWithoutReloadingTheCatalogOrVectors(string query)
+    public async Task RecentLaunches_ReorderAfterEachLaunchWithoutReloadingTheCatalogOrVectors(string query)
     {
         var dbPath = Path.Combine(_directory, "usage.sqlite");
         var vectorPath = Path.Combine(_directory, "usage-vectors.bin");
@@ -160,12 +160,14 @@ public sealed class StorageTests : IDisposable
         await store.InitializeAsync("test-model", 4);
         var first = CreateEntity("test:first", "First", "first");
         var second = CreateEntity("test:second", "Second", "second");
+        var third = CreateEntity("test:third", "Third", "third");
         await store.UpsertAsync(first, [], new SynthesizedProfile
         {
             EntityId = first.Id, Summary = "First summary.", Details = "Longer description of the first application.",
             Tasks = ["edit text"], Category = "Productivity", Generator = "test"
         }, [1, 0, 0, 0]);
         await store.UpsertAsync(second, [], null, [0, 1, 0, 0]);
+        await store.UpsertAsync(third, [], null, [0, 0, 1, 0]);
         using var embeddings = new QueryEmbeddings();
         var engine = new HybridSearchEngine(store, embeddings);
         await engine.LoadAsync();
@@ -178,17 +180,22 @@ public sealed class StorageTests : IDisposable
         {
             await writer.RecordLaunchAsync(first.Id);
             await writer.RecordLaunchAsync(first.Id);
+            Assert.Equal(first.Id, Assert.Single(await engine.SearchAsync(query)).Entity.Id);
+
             await writer.RecordLaunchAsync(second.Id);
             await writer.RecordLaunchAsync("test:uninstalled");
             var hits = await engine.SearchAsync(query, 8);
-            Assert.Equal([first.Id, second.Id], hits.Select(h => h.Entity.Id));
-            Assert.All(hits, hit => Assert.Equal("frequently used", hit.MatchReason));
-            Assert.Equal("First summary.", hits[0].Summary);
-            Assert.Equal("Longer description of the first application.", hits[0].Details);
-            Assert.Equal(["edit text"], hits[0].Tasks);
-            Assert.Equal("Productivity", hits[0].Category);
+            Assert.Equal([second.Id, first.Id], hits.Select(h => h.Entity.Id));
+            Assert.All(hits, hit => Assert.Equal("recently launched", hit.MatchReason));
+            Assert.Equal("First summary.", hits[1].Summary);
+            Assert.Equal("Longer description of the first application.", hits[1].Details);
+            Assert.Equal(["edit text"], hits[1].Tasks);
+            Assert.Equal("Productivity", hits[1].Category);
 
-            await writer.RecordLaunchAsync(second.Id);
+            await writer.RecordLaunchAsync(third.Id);
+            Assert.Equal([third.Id, first.Id, second.Id], (await engine.SearchAsync(query)).Select(h => h.Entity.Id));
+            await writer.RecordLaunchAsync(first.Id);
+            Assert.Equal(first.Id, Assert.Single(await engine.SearchAsync(query, 1)).Entity.Id);
             await writer.RecordLaunchAsync(second.Id);
             Assert.Equal(second.Id, Assert.Single(await engine.SearchAsync(query, 1)).Entity.Id);
             Assert.Equal(0, embeddings.Batches);
@@ -199,9 +206,46 @@ public sealed class StorageTests : IDisposable
     }
 
     [Theory]
+    [InlineData(LaunchKind.Executable)]
+    [InlineData(LaunchKind.Shortcut)]
+    public async Task RecentLaunches_SkipDeletedTargetsBeforeApplyingLimit(LaunchKind launchKind)
+    {
+        using var store = new SqliteIndexStore(
+            Path.Combine(_directory, "deleted.sqlite"), Path.Combine(_directory, "deleted-vectors.bin"));
+        await store.InitializeAsync("test-model", 4);
+        var executable = Path.Combine(_directory, "deleted.exe");
+        var shortcut = Path.Combine(_directory, "shortcut.lnk");
+        File.WriteAllText(executable, "");
+        File.WriteAllText(shortcut, "");
+        var deleted = CreateEntity("test:deleted", "Deleted app", "deleted") with
+        {
+            LaunchKind = launchKind,
+            LaunchTarget = launchKind == LaunchKind.Shortcut ? shortcut : executable,
+            RawMetadata = new Dictionary<string, string> { ["targetPath"] = executable },
+        };
+        var settings = CreateEntity("test:settings", "Settings", "settings") with
+        {
+            LaunchKind = LaunchKind.Uri,
+            LaunchTarget = "ms-settings:display",
+        };
+        await store.UpsertAsync(settings, [], null, [1, 0, 0, 0]);
+        await store.UpsertAsync(deleted, [], null, [0, 1, 0, 0]);
+        using var embeddings = new QueryEmbeddings();
+        var engine = new HybridSearchEngine(store, embeddings);
+        await store.RecordLaunchAsync(settings.Id);
+        Assert.Equal(settings.Id, Assert.Single(await engine.SearchAsync("", 1)).Entity.Id);
+        await store.RecordLaunchAsync(deleted.Id);
+        Assert.Equal(deleted.Id, Assert.Single(await engine.SearchAsync("", 1)).Entity.Id);
+
+        File.Delete(executable);
+
+        Assert.Equal(settings.Id, Assert.Single(await engine.SearchAsync("", 1)).Entity.Id);
+    }
+
+    [Theory]
     [InlineData("Notepad")]
     [InlineData("write plain text documents")]
-    public async Task MostUsed_DoesNotRestrictTypedSearchToPreviouslyLaunchedEntries(string query)
+    public async Task RecentLaunches_DoNotRestrictTypedSearchToPreviouslyLaunchedEntries(string query)
     {
         using var store = new SqliteIndexStore(
             Path.Combine(_directory, "catalog.sqlite"), Path.Combine(_directory, "catalog-vectors.bin"));

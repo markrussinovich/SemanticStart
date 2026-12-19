@@ -12,14 +12,14 @@ public sealed class OverlayViewModelTests
     [InlineData(3)]
     [InlineData(8)]
     [InlineData(20)]
-    public Task OpeningLoadsMostUsedAndTypingThenClearingSearchesAgain(int limit) => OnDispatcherAsync(async () =>
+    public Task OpeningLoadsRecentLaunchesAndTypingThenClearingSearchesAgain(int limit) => OnDispatcherAsync(async () =>
     {
         var calls = new List<(string Query, int Limit)>();
         var viewModel = Create((query, count, _) =>
         {
             calls.Add((query, count));
             IReadOnlyList<SearchHit> hits = string.IsNullOrWhiteSpace(query)
-                ? Enumerable.Range(0, count).Select(i => Hit($"frequent-{i}")).ToArray()
+                ? Enumerable.Range(0, count).Select(i => Hit($"recent-{i}")).ToArray()
                 : [Hit("never-launched")];
             return Task.FromResult(hits);
         }, limit: limit);
@@ -29,7 +29,7 @@ public sealed class OverlayViewModelTests
         Assert.Equal(0, viewModel.SelectedIndex);
         Assert.False(viewModel.IsResultsActive);
         Assert.Equal((string.Empty, limit), calls[^1]);
-        Assert.Equal("frequent-0", viewModel.SelectedItem?.Entity.Id);
+        Assert.Equal("recent-0", viewModel.SelectedItem?.Entity.Id);
 
         viewModel.Query = "never-launched";
         await viewModel.FlushPendingSearchAsync();
@@ -40,7 +40,7 @@ public sealed class OverlayViewModelTests
         await viewModel.FlushPendingSearchAsync();
         Assert.Equal(limit, viewModel.Results.Count);
         Assert.Equal((" ", limit), calls[^1]);
-        Assert.Equal("frequent-0", viewModel.SelectedItem?.Entity.Id);
+        Assert.Equal("recent-0", viewModel.SelectedItem?.Entity.Id);
 
         viewModel.Query = "";
         await viewModel.FlushPendingSearchAsync();

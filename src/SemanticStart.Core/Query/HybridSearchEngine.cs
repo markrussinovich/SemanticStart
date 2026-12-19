@@ -109,12 +109,14 @@ public sealed class HybridSearchEngine : ISearchEngine
 
         if (string.IsNullOrWhiteSpace(query))
         {
-            // Launches update usage without rebuilding the catalog. SQLite reads synchronously,
-            // so keep this small refresh (and any wait for its writer) off the UI thread.
-            var usage = await Task.Run(
-                () => _store.GetUsageStatsAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            return MostUsed(snapshot with { Usage = usage }, limit);
+            // Launches update usage without rebuilding the catalog. Keep the SQLite read and
+            // filesystem checks off the UI thread.
+            return await Task.Run(async () =>
+            {
+                var usage = await _store.GetUsageStatsAsync(cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                return RecentlyLaunched(snapshot, usage, limit);
+            }, cancellationToken).ConfigureAwait(false);
         }
 
         query = query.Trim();
@@ -889,27 +891,78 @@ public sealed class HybridSearchEngine : ISearchEngine
     }
 
     /// <summary>Shown when the query is empty, so the overlay opens on something useful.</summary>
-    private IReadOnlyList<SearchHit> MostUsed(Snapshot snapshot, int limit)
+    private IReadOnlyList<SearchHit> RecentlyLaunched(
+        Snapshot snapshot, IReadOnlyDictionary<string, UsageStats> usage, int limit)
     {
+        var now = DateTimeOffset.UtcNow;
         return [.. snapshot.Entities
             .Select(e => new
             {
                 Entity = e,
-                Boost = UsageBoost(snapshot, e.Entity.Id),
+                Usage = usage.GetValueOrDefault(e.Entity.Id),
             })
-            .Where(x => x.Boost > 0)
-            .OrderByDescending(x => x.Boost)
+            .Where(x => x.Usage?.LastLaunchedAt is not null && !HasMissingLaunchPath(x.Entity.Entity))
+            .OrderByDescending(x => x.Usage!.LastLaunchedAt)
+            .ThenBy(x => x.Entity.Entity.Id, StringComparer.Ordinal)
+            .Select((x, index) => new
+            {
+                x.Entity,
+                // Reserve the first slot for the latest launch. Below it, favor recency but
+                // let repeated use outrank another one-off launch.
+                Score = index == 0 ? 1.0 : HistoryScore(x.Usage!, now),
+            })
+            .OrderByDescending(x => x.Score)
             .Take(limit)
             .Select(x => new SearchHit
             {
                 Entity = x.Entity.Entity,
-                Score = x.Boost,
+                Score = x.Score,
                 Summary = x.Entity.Profile?.Summary,
-                MatchReason = "frequently used",
+                MatchReason = "recently launched",
                 Tasks = x.Entity.Profile?.IndexableTasks(x.Entity.Entity.DisplayName) ?? [],
                 Category = x.Entity.Profile?.Category,
                 Details = snapshot.DescriptiveDetails(x.Entity.Profile),
             })];
+    }
+
+    private double HistoryScore(UsageStats stats, DateTimeOffset now)
+    {
+        var age = now - stats.LastLaunchedAt!.Value;
+        var recency = Math.Pow(0.5, Math.Max(0, age.TotalSeconds) / _options.RecencyHalfLife.TotalSeconds);
+        var frequency = Math.Min(1.0, Math.Log(1.0 + stats.LaunchCount) / Math.Log(50));
+        return 0.65 * recency + 0.35 * frequency;
+    }
+
+    private static bool HasMissingLaunchPath(Entity entity)
+    {
+        return entity.LaunchKind switch
+        {
+            LaunchKind.Executable or LaunchKind.ControlPanel or LaunchKind.Mmc => IsMissing(entity.LaunchTarget),
+            LaunchKind.Shortcut => IsMissing(entity.LaunchTarget)
+                || IsMissing(entity.RawMetadata.GetValueOrDefault("targetPath")),
+            _ => false,
+        };
+
+        static bool IsMissing(string? path)
+        {
+            // Shell IDs, relative commands, and URIs cannot be checked as local files.
+            if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path))
+                return false;
+
+            try
+            {
+                _ = File.GetAttributes(path);
+                return false;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return false;
+            }
+        }
     }
 
     private static Candidate GetOrAdd(Snapshot snapshot, Dictionary<string, Candidate> candidates, int entityIndex)

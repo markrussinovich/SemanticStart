@@ -204,13 +204,14 @@ documentation online while indexing (on by default); choosing **Build index** bu
 make them. **Close** or `Esc` dismisses the window. To change the hotkey, click its field or focus
 it and press `Enter` or `Space`; `Esc` cancels recording without closing Settings.
 
-Opening the overlay shows frequently used entries, up to **Results shown** (default **8**, configurable
-from **3 to 20** in Settings). Ranking blends frequency and recency of launches made through
-SemanticStart, using the existing local usage data; launches outside SemanticStart are not tracked.
+Opening the overlay shows your launch history through SemanticStart, up to **Results shown**
+(default **8**, configurable from **3 to 20** in Settings). The item you just launched moves to the
+top the next time you open the overlay. The rest favor recent launches, with a boost for entries
+you use often. Launches outside SemanticStart are not tracked.
 Typing searches the **entire index**, not just these entries, and clearing the query restores the
-most-used list. New launches affect the next opening, and changing **Results shown** takes effect
-without restarting. Until you have launched an entry, the blank query shows guidance instead of
-unrelated suggestions.
+recent list. Missing files and shortcuts with missing file targets are omitted. Changing **Results
+shown** takes effect without restarting. Until you have launched an entry, the blank query shows
+guidance instead of unrelated suggestions.
 
 | Key / mouse | Action |
 |---|---|

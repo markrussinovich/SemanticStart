@@ -402,7 +402,7 @@ public sealed class OverlayViewModel : ObservableObject
                     : "Indexing in background; results may be incomplete."
                 : Results.Count == 0
                 ? count == 0 ? EmptyIndexStatus : string.IsNullOrWhiteSpace(query)
-                    ? "Launch apps from search to see your most-used entries here."
+                    ? "Launch apps from search to see your recent entries here."
                     : NoMatchStatus
                 : string.Empty;
             _ = LoadIconsAsync(token);
