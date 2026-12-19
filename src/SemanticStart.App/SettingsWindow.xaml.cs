@@ -2,7 +2,12 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Microsoft.Win32;
 using SemanticStart.Core.Indexing;
+using Forms = System.Windows.Forms;
+using Size = System.Windows.Size;
 
 namespace SemanticStart.App;
 
@@ -12,10 +17,14 @@ public partial class SettingsWindow : Window
     private readonly SemanticSearchService _searchService;
     private readonly ActivationManager _activationManager;
     private readonly IndexRebuildCoordinator _rebuilds;
+    private readonly double _preferredWidth;
+    private readonly double _preferredHeight;
     private AppSettings _settings;
-    private bool _dirty;
     private bool _loading;
     private bool _setupMode;
+    private bool _capturingHotKey;
+    private bool _updatingWorkArea;
+    private Rect _workArea = Rect.Empty;
 
     public event Action<AppSettings>? SettingsSaved;
 
@@ -27,6 +36,8 @@ public partial class SettingsWindow : Window
         bool setupMode = false)
     {
         InitializeComponent();
+        _preferredWidth = Width;
+        _preferredHeight = Height;
         ThemeService.Refresh();
         ThemeService.ApplyWindowChrome(this);
         _settingsService = settingsService;
@@ -36,6 +47,8 @@ public partial class SettingsWindow : Window
         _settings = settingsService.Load();
         VersionText.Text = $"SemanticStart {ProductVersion}";
         LoadControls();
+        Loaded += (_, _) => RefreshTaskbarPin();
+        Activated += (_, _) => RefreshTaskbarPin();
         if (setupMode)
             EnterSetupMode();
 
@@ -44,12 +57,77 @@ public partial class SettingsWindow : Window
         _rebuilds.StateChanged += OnRebuildStateChanged;
         ApplyRebuildState(_rebuilds.State);
 
-        // A window that never fits its content is a window with a permanent scrollbar. Growing to
-        // fit and capping at the working area keeps the scrollbar for the screens that need it and
-        // removes it everywhere else.
-        MaxHeight = SystemParameters.WorkArea.Height - 40;
-
         _ = RefreshIndexStatsAsync();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        UpdateWorkArea(keepVisible: true);
+        LocationChanged += (_, _) => UpdateWorkArea(keepVisible: false);
+        SizeChanged += (_, _) => UpdateWorkArea(keepVisible: true);
+        StateChanged += (_, _) => UpdateWorkArea(keepVisible: true);
+        DpiChanged += (_, _) => QueueWorkAreaUpdate();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => QueueWorkAreaUpdate();
+
+    private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category == UserPreferenceCategory.Desktop)
+            QueueWorkAreaUpdate();
+    }
+
+    private void QueueWorkAreaUpdate() => Dispatcher.BeginInvoke(() => UpdateWorkArea(keepVisible: true));
+
+    private void UpdateWorkArea(bool keepVisible)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero || WindowState != WindowState.Normal || _updatingWorkArea)
+            return;
+
+        var bounds = Forms.Screen.FromHandle(handle).WorkingArea;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var workArea = new Rect(bounds.Left / dpi.DpiScaleX, bounds.Top / dpi.DpiScaleY,
+            bounds.Width / dpi.DpiScaleX, bounds.Height / dpi.DpiScaleY);
+
+        bool workAreaChanged = workArea != _workArea;
+        if (!keepVisible && !workAreaChanged)
+            return;
+
+        // Applying the limits and repositioning can raise more size and location events.
+        _updatingWorkArea = true;
+        try
+        {
+            if (workAreaChanged)
+            {
+                _workArea = workArea;
+                LimitToWorkArea(workArea.Size);
+            }
+
+            // A display or scaling change can leave the window outside the work area.
+            var left = Math.Clamp(Left, workArea.Left, workArea.Right - Math.Min(Width, workArea.Width));
+            var top = Math.Clamp(Top, workArea.Top, workArea.Bottom - Math.Min(ActualHeight, workArea.Height));
+            if (left != Left)
+                Left = left;
+            if (top != Top)
+                Top = top;
+        }
+        finally
+        {
+            _updatingWorkArea = false;
+        }
+    }
+
+    internal void LimitToWorkArea(Size size)
+    {
+        Width = Math.Min(_preferredWidth, Math.Max(1, size.Width - 40));
+        bool narrow = Width < 560;
+        SettingsTabs.TabStripPlacement = narrow ? Dock.Top : Dock.Left;
+        // Wrapped text and the top tab strip need more height on narrow displays.
+        Height = Math.Min(narrow ? 600 : _preferredHeight, Math.Max(1, size.Height));
     }
 
     /// <summary>
@@ -79,11 +157,14 @@ public partial class SettingsWindow : Window
     {
         if (_setupMode)
         {
-            _settings = _settings with { SetupCompleted = true };
+            if (!ApplySettings(ReadSettings() with { SetupCompleted = true }, keepEditsOnFailure: true))
+                return Task.CompletedTask;
+
             ExitSetupMode();
         }
 
-        SaveFromControls();
+        SettingsTabs.SelectedItem = IndexTab;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => ProgressText.BringIntoView());
         return _rebuilds.StartAsync(_settings, force);
     }
 
@@ -91,10 +172,6 @@ public partial class SettingsWindow : Window
     /// First run shows the whole settings page rather than a separate setup dialog, because the
     /// build that follows opens this page for its progress anyway. Nothing is built until the user
     /// chooses Build index, and closing first keeps setup pending for the next launch.
-    ///
-    /// Build index takes Save's place in the footer rather than sitting in the Index card: a user
-    /// reviewing settings finishes with the footer's primary button, and when that button was Save
-    /// it confirmed the settings, built nothing, and left an app that finds nothing.
     /// </summary>
     private void EnterSetupMode()
     {
@@ -102,14 +179,14 @@ public partial class SettingsWindow : Window
         Title = "Set up SemanticStart";
         SetupBanner.Visibility = Visibility.Visible;
         RebuildButton.Visibility = Visibility.Collapsed;
-        SaveButton.Content = "Build index";
+        BuildIndexButton.Visibility = Visibility.Visible;
+        CloseButton.Content = "Cancel";
 
         // Recommended defaults for a new install. Online lookup already defaults on; starting at
         // sign-in is what makes the hotkey work without remembering to launch anything.
         _loading = true;
         LoginBox.IsChecked = true;
         _loading = false;
-        UpdateSaveState();
     }
 
     private void ExitSetupMode()
@@ -118,15 +195,12 @@ public partial class SettingsWindow : Window
         Title = "SemanticStart Settings";
         SetupBanner.Visibility = Visibility.Collapsed;
         RebuildButton.Visibility = Visibility.Visible;
-        SaveButton.Content = "Save";
-        UpdateSaveState();
+        BuildIndexButton.Visibility = Visibility.Collapsed;
+        CloseButton.Content = "Close";
     }
 
     /// <summary>Whether the window is showing first-run setup. Exposed for tests.</summary>
     internal bool IsSetupMode => _setupMode;
-
-    /// <summary>The footer's primary button label. Exposed for tests.</summary>
-    internal string PrimaryActionText => SaveButton.Content as string ?? string.Empty;
 
     private void OnRebuildStateChanged(object? sender, IndexRebuildState state) =>
         Dispatcher.BeginInvoke(() => ApplyRebuildState(state));
@@ -152,14 +226,14 @@ public partial class SettingsWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+
         // Deliberately does not cancel the rebuild. Closing a window is not a request to throw away
         // several minutes of indexing.
         _rebuilds.StateChanged -= OnRebuildStateChanged;
 
-        // Closing while the recorder still has focus would otherwise leave the hotkey suspended,
-        // so the shortcut would stop working until the app was restarted. Re-applying is harmless
-        // when nothing was suspended.
-        _activationManager.ResumeAfterCapture();
+        ResumeHotKeyAfterCapture();
 
         base.OnClosed(e);
     }
@@ -176,18 +250,7 @@ public partial class SettingsWindow : Window
         _loading = false;
 
         UpdateHotKeyStatus();
-        UpdateSaveState();
     }
-
-    /// <summary>
-    /// Enables Save only when pressing it would do something.
-    ///
-    /// A permanently-enabled Save on a page that also writes on close cannot be told apart from one
-    /// with pending changes, so it says nothing about whether the user has edited anything. The
-    /// exception is a first run, where nothing has been written yet and confirming the defaults is
-    /// a real action.
-    /// </summary>
-    internal void UpdateSaveState() => SaveButton.IsEnabled = _setupMode || _dirty || !_settingsService.HasSavedSettings;
 
     /// <summary>
     /// What to say when the index holds nothing. Telling the user to rebuild while a rebuild is
@@ -199,19 +262,13 @@ public partial class SettingsWindow : Window
             ? "Index is empty. Choose Build index to create it."
             : "Index is empty. Rebuild to populate it.";
 
-    /// <summary>Marks the form edited. Wired to every control that Save would persist.</summary>
-    internal void MarkDirty(object? sender = null, EventArgs? e = null)
+    private void Setting_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loading || !IsInitialized)
-            return;
-
-        _dirty = true;
-        UpdateSaveState();
+        if (!_loading && IsLoaded && !_setupMode)
+            ApplySettings(ReadSettings(control: sender));
     }
 
-    private void Setting_Changed(object sender, RoutedEventArgs e) => MarkDirty();
-
-    private void Setting_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => MarkDirty();
+    private void Setting_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => Setting_Changed(sender, e);
 
     /// <summary>The chord currently shown in the hotkey field. Exposed so a test can read what the user sees.</summary>
     internal string HotKeyDisplayText => HotKeyBox.HotKey;
@@ -230,6 +287,12 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        if (_setupMode && !string.Equals(HotKeyBox.HotKey, _settings.HotKey, StringComparison.OrdinalIgnoreCase))
+        {
+            HotKeyStatus.Text = $"{HotKeyBox.HotKey} will be applied when you build the index.";
+            return;
+        }
+
         var active = _activationManager.ActiveHotKey;
 
         HotKeyStatus.Text = active switch
@@ -241,16 +304,12 @@ public partial class SettingsWindow : Window
         };
     }
 
-    /// <summary>
-    /// Applies a captured chord immediately. The recorder only raises this once a press has become
-    /// a usable chord, so there is no partially-typed state to guard against.
-    /// </summary>
     private void HotKeyBox_HotKeyChanged(object? sender, EventArgs e)
     {
-        if (!IsLoaded)
-            return;
-
-        SaveFromControls();
+        if (_setupMode)
+            UpdateHotKeyStatus();
+        else if (IsLoaded)
+            ApplySettings(ReadSettings(control: HotKeyBox));
     }
 
     /// <summary>
@@ -267,45 +326,67 @@ public partial class SettingsWindow : Window
     /// </summary>
     private void HotKeyBox_RecordingStarted(object? sender, EventArgs e)
     {
+        _capturingHotKey = true;
         _activationManager.SuspendForCapture();
         HotKeyStatus.Text = "Press the shortcut you want. Esc keeps the current one.";
     }
 
     private void HotKeyBox_RecordingStopped(object? sender, EventArgs e)
     {
-        _activationManager.ResumeAfterCapture();
+        ResumeHotKeyAfterCapture();
         UpdateHotKeyStatus();
     }
 
-    private void SaveFromControls()
+    private void ResumeHotKeyAfterCapture()
     {
-        // An unusable chord keeps the previous one rather than falling back to the default:
-        // silently replacing what the user asked for with something else is how the old parser
-        // turned a typo into a different working shortcut with no indication anything had happened.
-        var hotKey = HotKeySpec.TryParse(HotKeyBox.HotKey, out var spec, out _) && spec is not null
-            ? spec.Normalized
-            : _settings.HotKey;
+        if (!_capturingHotKey)
+            return;
 
-        _settings = _settings with
+        _capturingHotKey = false;
+        _activationManager.ResumeAfterCapture();
+    }
+
+    private AppSettings ReadSettings(object? control = null)
+    {
+        // Setup commits all choices; a live edit only commits the control the user changed.
+        bool Includes(object field) => control is null || ReferenceEquals(control, field);
+        return _settings with
         {
-            HotKey = hotKey,
-            BackgroundRefresh = BackgroundRefreshBox.IsChecked == true,
-            AllowOnlineEnrichment = OnlineBox.IsChecked == true,
-            LaunchAtLogin = LoginBox.IsChecked == true,
-            ResultLimit = (int)Math.Round(LimitSlider.Value),
-            SearchDebounceMilliseconds = (int)Math.Round(DebounceSlider.Value),
+            HotKey = Includes(HotKeyBox) && HotKeySpec.TryParse(HotKeyBox.HotKey, out var spec, out _) && spec is not null
+                ? spec.Normalized : _settings.HotKey,
+            BackgroundRefresh = Includes(BackgroundRefreshBox) ? BackgroundRefreshBox.IsChecked == true : _settings.BackgroundRefresh,
+            AllowOnlineEnrichment = Includes(OnlineBox) ? OnlineBox.IsChecked == true : _settings.AllowOnlineEnrichment,
+            LaunchAtLogin = Includes(LoginBox) ? LoginBox.IsChecked == true : _settings.LaunchAtLogin,
+            ResultLimit = Includes(LimitSlider) ? (int)Math.Round(LimitSlider.Value) : _settings.ResultLimit,
+            SearchDebounceMilliseconds = Includes(DebounceSlider)
+                ? (int)Math.Round(DebounceSlider.Value) : _settings.SearchDebounceMilliseconds,
         };
-        _settingsService.Save(_settings);
-        _activationManager.ApplySettings(_settings);
+    }
+
+    private bool ApplySettings(AppSettings updated, bool keepEditsOnFailure = false)
+    {
+        if (updated == _settings)
+            return true;
+
+        if (!_settingsService.SaveOptions(updated, updateLaunchAtLogin: updated.LaunchAtLogin != _settings.LaunchAtLogin))
+        {
+            if (!keepEditsOnFailure)
+                LoadControls();
+            SaveError.Text = "Couldn't save the change. Try again.";
+            SaveError.Visibility = Visibility.Visible;
+            return false;
+        }
+
+        SaveError.Visibility = Visibility.Collapsed;
+        bool hotKeyChanged = updated.HotKey != _settings.HotKey;
+        _settings = updated;
+        if (hotKeyChanged)
+            _activationManager.ApplySettings(_settings);
         SettingsSaved?.Invoke(_settings);
         HotKeyBox.HotKey = _settings.HotKey;
-        _dirty = false;
-        UpdateSaveState();
         UpdateHotKeyStatus();
+        return true;
     }
-
-    /// <summary>Whether Save is currently offered. Exposed so a test can check it tracks edits.</summary>
-    internal bool IsSaveEnabled => SaveButton.IsEnabled;
 
     /// <summary>Whether the "indexing runs in the background" note is showing.</summary>
     internal bool IsBackgroundNoteVisible => BackgroundNote.Visibility == Visibility.Visible;
@@ -477,39 +558,34 @@ public partial class SettingsWindow : Window
 
     private async void RebuildButton_Click(object sender, RoutedEventArgs e) => await RebuildIndexAsync(force: true);
 
-    private async void SaveButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_setupMode)
-        {
-            await RebuildIndexAsync(force: true);
-            return;
-        }
-
-        SaveFromControls();
-        if (!_rebuilds.IsRunning)
-            ProgressText.Text = "Settings saved.";
-    }
-
-    private void CloseButton_Click(object sender, RoutedEventArgs e)
-    {
-        SaveFromControls();
-        Close();
-    }
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
     /// <summary>
-    /// Only ever on request, and nothing is saved: the taskbar itself records whether the button
-    /// is there, and the user can unpin it the normal way at any time.
+    /// Pins from the tray menu and reveals the result in Settings.
     /// </summary>
     internal void PinToTaskbar()
     {
-        PinStatus.Text = TaskbarPin.Pin().Message;
-        PinStatus.Visibility = Visibility.Visible;
-
-        // From the tray menu the page may be scrolled elsewhere, and the result is the only feedback.
-        PinStatus.BringIntoView();
+        SettingsTabs.SelectedItem = GeneralTab;
+        ChangeTaskbarPin(pinned: true);
     }
 
-    private void PinButton_Click(object sender, RoutedEventArgs e) => PinToTaskbar();
+    private void PinBox_Click(object sender, RoutedEventArgs e) => ChangeTaskbarPin(PinBox.IsChecked == true);
+
+    private void ChangeTaskbarPin(bool pinned)
+    {
+        var result = TaskbarPin.SetPinned(pinned);
+        RefreshTaskbarPin(result.Message);
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => PinStatus.BringIntoView());
+    }
+
+    private void RefreshTaskbarPin(string? feedback = null)
+    {
+        var state = TaskbarPin.GetState();
+        PinBox.IsChecked = state.IsPinned;
+        PinBox.IsEnabled = state.CanChange;
+        PinStatus.Text = feedback ?? state.Message;
+        PinStatus.Visibility = string.IsNullOrEmpty(PinStatus.Text) ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void TaskbarSettings_Click(object sender, RoutedEventArgs e)
     {

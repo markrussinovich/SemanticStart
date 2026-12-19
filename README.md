@@ -194,19 +194,21 @@ owner/repository IDs in that subject rather than the repository names. The profi
 
 ## Usage
 
-Run `SemanticStart.App.exe`. It opens the search overlay as soon as its index has loaded, then lives
+Run `SemanticStart.App.exe`. After setup, it opens the search overlay while the index loads, then lives
 in the tray and opens again on **Win+Alt+.** — Win, Alt, and the period key. Running it again, from a
 shortcut or the [taskbar button](#taskbar-button), opens the overlay of the copy already running; the
 copy Windows starts at sign-in stays in the tray. On first run the Settings window opens in setup
 mode instead, so you can review the hotkey, whether to start at sign-in, and whether to look up
 documentation online while indexing (on by default); choosing **Build index** builds the index
-(downloading the ~90 MB embedding model once). Everything can be changed later in Settings.
+(downloading the ~90 MB embedding model once). After setup, changes in Settings are saved as you
+make them. **Close** or `Esc` dismisses the window. To change the hotkey, click its field or focus
+it and press `Enter` or `Space`; `Esc` cancels recording without closing Settings.
 
-Opening the overlay shows a **Most used** list with up to **Results shown** entries (default **8**, configurable
+Opening the overlay shows frequently used entries, up to **Results shown** (default **8**, configurable
 from **3 to 20** in Settings). Ranking blends frequency and recency of launches made through
 SemanticStart, using the existing local usage data; launches outside SemanticStart are not tracked.
 Typing searches the **entire index**, not just these entries, and clearing the query restores the
-most-used list. New launches affect the next opening, and saving **Results shown** takes effect
+most-used list. New launches affect the next opening, and changing **Results shown** takes effect
 without restarting. Until you have launched an entry, the blank query shows guidance instead of
 unrelated suggestions.
 
@@ -238,7 +240,8 @@ button copies what you can actually paste and run.
 
 SemanticStart can sit on the taskbar as a button you use in place of Windows Search. Its icon is a
 magnifier like the Search button's, with a gold sparkle so the two are never confused. To add it,
-choose **Pin to taskbar** in Settings under **Taskbar**, or in the tray menu. Windows adds new pins at
+check **Pin SemanticStart to the taskbar** in Settings under **Taskbar**, or choose **Pin to taskbar**
+in the tray menu. Clear the checkbox to unpin this copy. Windows adds new pins at
 the end of the taskbar, so drag the button to the first spot, right after the Windows buttons where
 Search sits. Clicking it opens the overlay, starting SemanticStart first if it is not running; while
 the Settings window is open, it switches to that window instead, as taskbar buttons do.

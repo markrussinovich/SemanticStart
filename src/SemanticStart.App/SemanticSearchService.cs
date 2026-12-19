@@ -43,7 +43,7 @@ public sealed class SemanticSearchService : IDisposable
     private IEmbeddingGenerator<string, Embedding<float>>? _embeddingGenerator;
     private HybridSearchEngine? _engine;
     private ShellEntityLauncher? _launcher;
-    private bool _initialized;
+    private volatile bool _initialized;
     private volatile bool _isIndexing;
 
     public SemanticSearchService(AppSettings settings) => _settings = settings;
@@ -105,21 +105,25 @@ public sealed class SemanticSearchService : IDisposable
         if (_initialized)
             return;
 
-        await _gate.WaitAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_initialized)
                 return;
 
-            var files = await new EmbeddingModelBootstrapper().EnsureAsync(null, cancellationToken);
-            _embeddingGenerator = new OnnxEmbeddingGenerator(files.ModelPath, files.VocabPath);
+            // Opening an ONNX session is synchronous even when the model is already cached.
+            _embeddingGenerator = await Task.Run(async () =>
+            {
+                var files = await new EmbeddingModelBootstrapper().EnsureAsync(null, cancellationToken);
+                return new OnnxEmbeddingGenerator(files.ModelPath, files.VocabPath);
+            }, cancellationToken).ConfigureAwait(false);
             var metadata = _embeddingGenerator.GetRequiredMetadata();
             await _store.InitializeAsync(
                 metadata.DefaultModelId!,
                 metadata.DefaultModelDimensions!.Value,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
             _engine = new HybridSearchEngine(_store, _embeddingGenerator);
-            await _engine.LoadAsync(cancellationToken);
+            await _engine.LoadAsync(cancellationToken).ConfigureAwait(false);
             _launcher = new ShellEntityLauncher(_store);
             _initialized = true;
             Log.Info($"Search engine loaded with {_engine.Count} entities.");

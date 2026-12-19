@@ -123,6 +123,16 @@ public static class ThemeService
                 Set(resources, "InputActiveBrush", Rgb(0x2D, 0x32, 0x3D));
                 Set(resources, "SearchBoxBorderBrush", Argb(0x12, 0xFF, 0xFF, 0xFF));    // ControlStrokeColorDefault
                 Set(resources, "ControlStrongStrokeBrush", Argb(0x8B, 0xFF, 0xFF, 0xFF));// ControlStrongStrokeColorDefault
+                Set(resources, "ControlFillBrush", Argb(0x0F, 0xFF, 0xFF, 0xFF));
+                Set(resources, "ControlHoverFillBrush", Argb(0x15, 0xFF, 0xFF, 0xFF));
+                Set(resources, "ControlPressedFillBrush", Argb(0x08, 0xFF, 0xFF, 0xFF));
+                Set(resources, "ControlDisabledFillBrush", Argb(0x0B, 0xFF, 0xFF, 0xFF));
+                Set(resources, "ControlStrokeBrush", Argb(0x12, 0xFF, 0xFF, 0xFF));
+                Set(resources, "NavigationHoverBrush", Argb(0x0F, 0xFF, 0xFF, 0xFF));
+                Set(resources, "NavigationSelectedHoverBrush", Argb(0x0A, 0xFF, 0xFF, 0xFF));
+                Set(resources, "AccentDisabledBrush", Argb(0x28, 0xFF, 0xFF, 0xFF));
+                Set(resources, "PressedTextOnAccentBrush", Argb(0x80, 0x00, 0x00, 0x00));
+                Set(resources, "DisabledTextOnAccentBrush", Argb(0x87, 0xFF, 0xFF, 0xFF));
                 Set(resources, "FocusStrokeBrush", Argb(0xFF, 0xFF, 0xFF, 0xFF));        // FocusStrokeColorOuter
                 Set(resources, "ItemHoverBrush", Rgb(0x30, 0x36, 0x42));
                 Set(resources, "ItemSelectedBrush", Rgb(0x36, 0x3D, 0x4B));
@@ -149,6 +159,16 @@ public static class ThemeService
                 Set(resources, "InputActiveBrush", Argb(0xFF, 0xFF, 0xFF, 0xFF));        // ControlFillColorInputActive
                 Set(resources, "SearchBoxBorderBrush", Rgb(0xE0, 0xE0, 0xE0));
                 Set(resources, "ControlStrongStrokeBrush", Argb(0x72, 0x00, 0x00, 0x00));// ControlStrongStrokeColorDefault
+                Set(resources, "ControlFillBrush", Argb(0xB3, 0xFF, 0xFF, 0xFF));
+                Set(resources, "ControlHoverFillBrush", Argb(0x80, 0xF9, 0xF9, 0xF9));
+                Set(resources, "ControlPressedFillBrush", Argb(0x4D, 0xF9, 0xF9, 0xF9));
+                Set(resources, "ControlDisabledFillBrush", Argb(0x4D, 0xF9, 0xF9, 0xF9));
+                Set(resources, "ControlStrokeBrush", Argb(0x0F, 0x00, 0x00, 0x00));
+                Set(resources, "NavigationHoverBrush", Argb(0x09, 0x00, 0x00, 0x00));
+                Set(resources, "NavigationSelectedHoverBrush", Argb(0x06, 0x00, 0x00, 0x00));
+                Set(resources, "AccentDisabledBrush", Argb(0x37, 0x00, 0x00, 0x00));
+                Set(resources, "PressedTextOnAccentBrush", Argb(0xB3, 0xFF, 0xFF, 0xFF));
+                Set(resources, "DisabledTextOnAccentBrush", Rgb(0xFF, 0xFF, 0xFF));
                 Set(resources, "FocusStrokeBrush", Argb(0xE4, 0x00, 0x00, 0x00));        // FocusStrokeColorOuter
                 Set(resources, "ItemHoverBrush", Rgb(0xF7, 0xF9, 0xFD));
                 Set(resources, "ItemSelectedBrush", Rgb(0xFA, 0xFB, 0xFE));

@@ -53,12 +53,6 @@ public partial class HotKeyRecorder : System.Windows.Controls.UserControl
     private static void OnHotKeyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         => ((HotKeyRecorder)d).Render();
 
-    protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
-    {
-        base.OnGotKeyboardFocus(e);
-        StartRecording();
-    }
-
     protected override void OnLostKeyboardFocus(KeyboardFocusChangedEventArgs e)
     {
         base.OnLostKeyboardFocus(e);
@@ -69,6 +63,7 @@ public partial class HotKeyRecorder : System.Windows.Controls.UserControl
     {
         base.OnMouseLeftButtonDown(e);
         Focus();
+        StartRecording();
         e.Handled = true;
     }
 
@@ -77,7 +72,14 @@ public partial class HotKeyRecorder : System.Windows.Controls.UserControl
         base.OnPreviewKeyDown(e);
 
         if (!_recording)
+        {
+            if (!e.IsRepeat && Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Enter or Key.Space)
+            {
+                StartRecording();
+                e.Handled = true;
+            }
             return;
+        }
 
         // Tab has to keep moving focus, or the field becomes a keyboard trap that can only be
         // left with the mouse. Escape abandons the edit and keeps the existing chord.
@@ -87,13 +89,14 @@ public partial class HotKeyRecorder : System.Windows.Controls.UserControl
         if (e.Key == Key.Escape)
         {
             StopRecording();
-            Keyboard.ClearFocus();
             e.Handled = true;
             return;
         }
 
         // Alt-modified presses arrive as Key.System with the real key in SystemKey.
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt)
+            return;
 
         // Modifiers alone are the normal first half of every chord, so they are swallowed to keep
         // the field quiet until a main key lands.
@@ -123,7 +126,7 @@ public partial class HotKeyRecorder : System.Windows.Controls.UserControl
             return;
 
         _recording = true;
-        Surface.BorderBrush = (System.Windows.Media.Brush)FindResource("AccentBrush");
+        Surface.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
         Render();
         RecordingStarted?.Invoke(this, EventArgs.Empty);
     }
@@ -134,7 +137,7 @@ public partial class HotKeyRecorder : System.Windows.Controls.UserControl
             return;
 
         _recording = false;
-        Surface.BorderBrush = (System.Windows.Media.Brush)FindResource("SearchBoxBorderBrush");
+        Surface.ClearValue(Border.BorderBrushProperty);
         Render();
         RecordingStopped?.Invoke(this, EventArgs.Empty);
     }

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using SemanticStart.Core;
@@ -32,8 +33,6 @@ public partial class App : System.Windows.Application
         InstallCrashLogging();
         if (e.Args.Any(a => string.Equals(a, "--startup", StringComparison.OrdinalIgnoreCase)))
             Log.Info("Started from the Windows login registration.");
-        TaskbarPin.SetIdentity();
-        ThemeService.Initialize(this);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         var interactive = IsInteractiveLaunch(e.Args);
@@ -62,6 +61,8 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        TaskbarPin.SetIdentity();
+        ThemeService.Initialize(this);
         _settingsService = new AppSettingsService();
         var settings = _settingsService.Load();
         _searchService = new SemanticSearchService(settings);
@@ -69,9 +70,12 @@ public partial class App : System.Windows.Application
         _rebuilds.StateChanged += OnRebuildStateChanged;
         var iconProvider = new IconProvider();
         _overlayViewModel = new OverlayViewModel(_searchService, iconProvider, settings);
-        _overlayWindow = new OverlayWindow(_overlayViewModel);
+        _overlayWindow = new OverlayWindow(_overlayViewModel, settings.OverlayHeightDip)
+        {
+            PreferredHeightChanged = height => _settingsService.SaveOverlayHeight(height),
+            SettingsRequested = () => ShowSettingsWindow(),
+        };
         _overlayWindow.Hide();
-        _overlayWindow.SettingsRequested = () => ShowSettingsWindow();
 
         _activationManager = new ActivationManager(_overlayWindow.Dispatcher, () => _overlayWindow.ShowOverlay(), settings);
         _activationManager.HotKeyRegistered += OnHotKeyRegistered;
@@ -87,7 +91,10 @@ public partial class App : System.Windows.Application
             () => _overlayWindow?.IsOpen ?? false);
         _refreshScheduler.Start();
 
-        _ = WarmStartAsync(settings, showOverlay: interactive);
+        bool showWhileLoading = interactive && settings.SetupCompleted && File.Exists(AppPaths.IndexDatabase);
+        _ = WarmStartAsync(settings, showOverlay: interactive && !showWhileLoading);
+        if (showWhileLoading)
+            _overlayWindow.ShowOverlay();
     }
 
     /// <summary>
@@ -255,8 +262,7 @@ public partial class App : System.Windows.Application
             await _searchService.InitializeAsync(CancellationToken.None);
             if (_searchService.Count > 0)
             {
-                // Shown once the index has loaded rather than at launch, because until then there
-                // is no telling whether this is a first run, which opens setup instead.
+                // Older installs may have an index without the setup-completed flag.
                 if (showOverlay && _overlayWindow is { IsOpen: false })
                     Dispatcher.Invoke(() => _overlayWindow?.ShowOverlay());
                 return;
@@ -297,7 +303,11 @@ public partial class App : System.Windows.Application
             // with Build index wherever the user opened it from.
             var setupMode = !_settingsService.Load().SetupCompleted && _searchService.Count == 0 && !_rebuilds.IsRunning;
             _settingsWindow = new SettingsWindow(_settingsService, _searchService, _activationManager, _rebuilds, setupMode);
-            _settingsWindow.SettingsSaved += settings => _overlayViewModel?.ApplyResultLimit(settings.ResultLimit);
+            _settingsWindow.SettingsSaved += settings =>
+            {
+                _overlayViewModel?.ApplySearchDebounce(settings.SearchDebounceMilliseconds);
+                _overlayViewModel?.ApplyResultLimit(settings.ResultLimit);
+            };
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }

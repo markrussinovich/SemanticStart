@@ -18,6 +18,13 @@
         <SolidColorBrush x:Key="InputActiveBrush" Color="#FFFFFF" />             <!-- ControlFillColorInputActive -->
         <SolidColorBrush x:Key="SearchBoxBorderBrush" Color="#E0E0E0" />
         <SolidColorBrush x:Key="ControlStrongStrokeBrush" Color="#72000000" />   <!-- ControlStrongStrokeColorDefault -->
+        <SolidColorBrush x:Key="ControlFillBrush" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="ControlHoverFillBrush" Color="#80F9F9F9" />
+        <SolidColorBrush x:Key="ControlPressedFillBrush" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ControlDisabledFillBrush" Color="#4DF9F9F9" />
+        <SolidColorBrush x:Key="ControlStrokeBrush" Color="#0F000000" />
+        <SolidColorBrush x:Key="NavigationHoverBrush" Color="#09000000" />
+        <SolidColorBrush x:Key="NavigationSelectedHoverBrush" Color="#06000000" />
         <SolidColorBrush x:Key="FocusStrokeBrush" Color="#E4000000" />           <!-- FocusStrokeColorOuter -->
         <SolidColorBrush x:Key="ItemHoverBrush" Color="#F7F9FD" />
         <SolidColorBrush x:Key="ItemSelectedBrush" Color="#FAFBFE" />
@@ -32,6 +39,9 @@
         <SolidColorBrush x:Key="AccentBrush" Color="#0067C0" />                  <!-- AccentFillColorDefault (SystemAccentColorDark1) -->
         <SolidColorBrush x:Key="AccentHoverBrush" Color="#E60067C0" />           <!-- AccentFillColorSecondary -->
         <SolidColorBrush x:Key="AccentPressedBrush" Color="#CC0067C0" />         <!-- AccentFillColorTertiary -->
+        <SolidColorBrush x:Key="AccentDisabledBrush" Color="#37000000" />
+        <SolidColorBrush x:Key="PressedTextOnAccentBrush" Color="#B3FFFFFF" />
+        <SolidColorBrush x:Key="DisabledTextOnAccentBrush" Color="#FFFFFF" />
         <SolidColorBrush x:Key="AccentTextBrush" Color="#003E92" />              <!-- AccentTextFillColorPrimary -->
         <LinearGradientBrush x:Key="SearchGlyphBrush" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#0078D4" Offset="0" />
@@ -83,68 +93,75 @@
             </Setter>
         </Style>
 
-        <!-- Standard Fluent push button, used by the settings window. -->
-        <Style x:Key="FluentButton" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource SearchBoxBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource SearchBoxBorderBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
-            <Setter Property="FontFamily" Value="{DynamicResource UiFont}" />
-            <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}" />
-            <Setter Property="Padding" Value="16,7" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
+        <Style x:Key="FluentControlFocus">
+            <Setter Property="Control.Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ItemHoverBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ItemSelectedBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.5" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
+                    <ControlTemplate>
+                        <Border Margin="-3" CornerRadius="6" BorderThickness="2"
+                                BorderBrush="{DynamicResource FocusStrokeBrush}" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <!--
-            Accent button. Windows dims the accent fill on hover and press instead of tinting it,
-            and the label follows TextOnAccentFillColorPrimary, which is black in dark mode because
-            the accent lightens there.
-        -->
-        <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource FluentButton}">
-            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
+        <Style x:Key="FluentButtonBase" TargetType="Button">
+            <Setter Property="FontFamily" Value="{DynamicResource UiFont}" />
+            <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="11,5" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FluentControlFocus}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              RecognizesAccessKey="True" />
                         </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHoverBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentPressedBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.5" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <Style x:Key="FluentButton" TargetType="Button" BasedOn="{StaticResource FluentButtonBase}">
+            <Setter Property="Background" Value="{DynamicResource ControlFillBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ControlHoverFillBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ControlPressedFillBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{DynamicResource ControlDisabledFillBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource FluentButtonBase}">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentPressedBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource PressedTextOnAccentBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{DynamicResource AccentDisabledBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource DisabledTextOnAccentBrush}" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!--

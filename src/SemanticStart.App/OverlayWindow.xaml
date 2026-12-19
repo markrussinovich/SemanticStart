@@ -100,7 +100,7 @@
 
     <!-- The window ends at the work area edge; the transparent bottom inset is the Start-style taskbar gap. -->
     <Border CornerRadius="8" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelBorderBrush}"
-            BorderThickness="1" Padding="12,18,12,12" Margin="14,14,14,12">
+            BorderThickness="1" Padding="12,2,12,12" Margin="14,14,14,12">
         <Border.Effect>
             <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270"
                               Color="{DynamicResource ShadowColor}" Opacity="{DynamicResource ShadowOpacity}" />
@@ -116,7 +116,21 @@
 
             <!-- Header -->
             <Grid Grid.Row="0" Margin="4,0,4,18">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Thumb Height="16" VerticalAlignment="Top" Focusable="False" Cursor="SizeNS"
+                       ToolTip="Drag to resize height" AutomationProperties.Name="Resize overlay height"
+                       DragStarted="ResizeThumb_DragStarted" DragDelta="ResizeThumb_DragDelta"
+                       DragCompleted="ResizeThumb_DragCompleted">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Grid Background="Transparent">
+                                <Border Width="36" Height="3" CornerRadius="1.5"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Background="{DynamicResource ScrollBarThumbBrush}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,16,0,0">
                     <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource AccentBrush}"
                             VerticalAlignment="Center">
                         <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" FontSize="16"
@@ -132,14 +146,8 @@
                      TextChanged="SearchBox_TextChanged"
                      Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" />
 
-            <StackPanel Grid.Row="2" Margin="4,22,0,8">
-                <TextBlock Text="Apps, settings, and features"
-                           FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource HeaderTextBrush}" />
-                <TextBlock x:Name="MostUsedLabel" Text="Most used" Margin="0,2,0,0"
-                           FontFamily="{DynamicResource UiFontSmall}" FontSize="{DynamicResource CaptionFontSize}"
-                           Foreground="{DynamicResource SecondaryTextBrush}"
-                           Visibility="{Binding IsShowingMostUsed, Converter={StaticResource BoolToVisible}}" />
-            </StackPanel>
+            <TextBlock Grid.Row="2" Margin="4,22,0,8" Text="Apps, settings, and features"
+                       FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource HeaderTextBrush}" />
 
             <ListBox x:Name="ResultsList" Grid.Row="3" Margin="0,0,0,4" ItemsSource="{Binding Results}"
                      SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}" Background="Transparent" BorderThickness="0"

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -12,14 +13,24 @@ namespace SemanticStart.App;
 
 public partial class OverlayWindow : Window
 {
+    private const double MinimumHeightDip = 360;
     private readonly OverlayViewModel _viewModel;
+    private double _preferredHeightDip;
+    private double _heightBeforeResizeDip;
+    private System.Drawing.Rectangle _resizeWorkArea;
+    private double _resizeScale;
+    private int _resizePointerOffset;
 
     /// <summary>Raised when the user clicks the settings button in the footer.</summary>
     public Action? SettingsRequested { get; set; }
 
-    public OverlayWindow(OverlayViewModel viewModel)
+    public Action<double>? PreferredHeightChanged { get; set; }
+
+    public OverlayWindow(OverlayViewModel viewModel, double? preferredHeightDip = null)
     {
         InitializeComponent();
+        _preferredHeightDip = preferredHeightDip is double saved && double.IsFinite(saved)
+            ? Math.Max(MinimumHeightDip, saved) : Height;
         _viewModel = viewModel;
         DataContext = viewModel;
 
@@ -119,18 +130,54 @@ public partial class OverlayWindow : Window
     /// </summary>
     private void PositionNearStartMenu()
     {
-        var handle = new WindowInteropHelper(this).EnsureHandle();
         var cursor = Forms.Cursor.Position;
-        var work = Forms.Screen.FromPoint(cursor).WorkingArea;
+        PositionInWorkArea(Forms.Screen.FromPoint(cursor).WorkingArea, GetScaleForPoint(cursor));
+    }
 
-        var scale = GetScaleForPoint(cursor);
+    internal void PositionInWorkArea(System.Drawing.Rectangle work, double scale)
+    {
+        var handle = new WindowInteropHelper(this).EnsureHandle();
         var widthPx = (int)Math.Round(Width * scale);
-        var heightPx = (int)Math.Round(Height * scale);
-
+        var heightPx = GetHeightInPixels(_preferredHeightDip, work.Height, scale);
         var x = work.Left + Math.Max(0, (work.Width - widthPx) / 2);
-        var y = work.Top + Math.Max(0, work.Height - heightPx);
+        SetWindowPos(handle, IntPtr.Zero, x, work.Bottom - heightPx, widthPx, heightPx, SwpNoZOrder | SwpNoActivate);
+    }
 
-        SetWindowPos(handle, IntPtr.Zero, x, y, widthPx, heightPx, SwpNoZOrder | SwpNoActivate);
+    private static int GetHeightInPixels(double heightDip, int workAreaHeight, double scale) =>
+        (int)Math.Min(workAreaHeight, Math.Round(heightDip * scale));
+
+    private void ResizeThumb_DragStarted(object sender, DragStartedEventArgs e)
+    {
+        var cursor = Forms.Cursor.Position;
+        _heightBeforeResizeDip = _preferredHeightDip;
+        _resizeWorkArea = Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+        _resizeScale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        _resizePointerOffset = cursor.Y - (_resizeWorkArea.Bottom - GetHeightInPixels(_preferredHeightDip, _resizeWorkArea.Height, _resizeScale));
+    }
+
+    private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        // Use the screen coordinate: the handle itself moves as the window grows upward.
+        var height = (_resizeWorkArea.Bottom - Forms.Cursor.Position.Y + _resizePointerOffset) / _resizeScale;
+        var maximumHeight = _resizeWorkArea.Height / _resizeScale;
+        _preferredHeightDip = Math.Clamp(height, Math.Min(MinimumHeightDip, maximumHeight), maximumHeight);
+        PositionInWorkArea(_resizeWorkArea, _resizeScale);
+    }
+
+    private void ResizeThumb_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        // A capped height on a short monitor should not replace the saved preference unless
+        // the user actually resized the visible window.
+        if (e.Canceled || GetHeightInPixels(_preferredHeightDip, _resizeWorkArea.Height, _resizeScale)
+            == GetHeightInPixels(_heightBeforeResizeDip, _resizeWorkArea.Height, _resizeScale))
+        {
+            _preferredHeightDip = _heightBeforeResizeDip;
+            if (e.Canceled)
+                PositionInWorkArea(_resizeWorkArea, _resizeScale);
+            return;
+        }
+
+        PreferredHeightChanged?.Invoke(_preferredHeightDip);
     }
 
     /// <summary>Effective scale factor of the monitor containing <paramref name="point"/>.</summary>

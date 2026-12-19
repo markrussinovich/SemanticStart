@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:SemanticStart.App"
-        Title="SemanticStart Settings" Width="620" SizeToContent="Height" WindowStartupLocation="CenterScreen"
+        Title="SemanticStart Settings" Width="740" Height="560" WindowStartupLocation="CenterScreen"
         Icon="/SemanticStart.App;component/Assets/SemanticStart.ico"
         ResizeMode="CanMinimize" FontFamily="{DynamicResource UiFont}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal"
@@ -14,7 +14,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="Padding" Value="16,10" />
             <Setter Property="Margin" Value="0,0,0,8" />
         </Style>
         <Style TargetType="TextBlock">
@@ -28,17 +28,76 @@
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Margin" Value="0,3,0,0" />
         </Style>
-        <Style x:Key="SectionHeader" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource HeaderTextBrush}" />
-            <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="2,14,0,8" />
+        <Style x:Key="SectionScroller" TargetType="ScrollViewer">
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="Margin" Value="0,10,0,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding TabStripPlacement, RelativeSource={RelativeSource AncestorType=TabControl}}" Value="Left">
+                    <Setter Property="Margin" Value="12,0,0,0" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FluentControlFocus}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="TabSurface" CornerRadius="4" Background="Transparent"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                                <Border x:Name="SelectionMark" Width="3" Height="16" CornerRadius="1.5"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-9,0,0,0"
+                                        Background="{DynamicResource AccentBrush}" Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource NavigationHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource NavigationHoverBrush}" />
+                                <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                    <Condition Property="IsSelected" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource NavigationSelectedHoverBrush}" />
+                            </MultiTrigger>
+                            <Trigger Property="TabStripPlacement" Value="Left">
+                                <Setter TargetName="TabSurface" Property="MinWidth" Value="106" />
+                                <Setter TargetName="TabSurface" Property="Margin" Value="0,0,0,4" />
+                            </Trigger>
+                            <Trigger Property="TabStripPlacement" Value="Top">
+                                <Setter TargetName="SelectionMark" Property="Width" Value="16" />
+                                <Setter TargetName="SelectionMark" Property="Height" Value="3" />
+                                <Setter TargetName="SelectionMark" Property="HorizontalAlignment" Value="Center" />
+                                <Setter TargetName="SelectionMark" Property="VerticalAlignment" Value="Bottom" />
+                                <Setter TargetName="SelectionMark" Property="Margin" Value="0,0,0,-5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
             <Setter Property="FontFamily" Value="{DynamicResource UiFont}" />
             <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style TargetType="TextBox">
             <Setter Property="Background" Value="{DynamicResource SearchBoxBrush}" />
@@ -85,14 +144,14 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="20,16,20,16">
+    <Grid Margin="20,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,10">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
             <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource AccentBrush}">
                 <TextBlock Text="&#xE721;" FontFamily="{DynamicResource IconFont}" FontSize="16"
                            Foreground="{DynamicResource TextOnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -103,160 +162,169 @@
                        VerticalAlignment="Center" />
         </StackPanel>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
-            <StackPanel>
-                <!-- First run only. The first index is the expensive one, so its choices are shown
+        <TabControl x:Name="SettingsTabs" Grid.Row="1" TabStripPlacement="Left" Background="Transparent" BorderThickness="0" Padding="0">
+            <TabItem x:Name="GeneralTab" Header="General">
+                <ScrollViewer Style="{StaticResource SectionScroller}">
+                    <StackPanel>
+                        <!-- First run only. The first index is the expensive one, so its choices are shown
                      here before anything is built, and building waits for the button below. -->
-                <Border x:Name="SetupBanner" Style="{StaticResource Card}" Visibility="Collapsed" Margin="0,0,0,4">
-                    <StackPanel>
-                        <TextBlock Text="Welcome to SemanticStart" FontWeight="SemiBold" />
-                        <TextBlock Style="{StaticResource Caption}"
-                                   Text="SemanticStart builds a searchable index of your apps, settings, and built-in Windows tools so you can find them by describing what you want. Review the settings below, then choose Build index. Indexing takes a few minutes and runs in the background. Your Start menu is not modified." />
-                    </StackPanel>
-                </Border>
-
-                <TextBlock Text="Activation" Style="{StaticResource SectionHeader}" />
-
-                <Border Style="{StaticResource Card}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock Text="Hotkey" />
-                            <TextBlock x:Name="HotKeyStatus" Style="{StaticResource Caption}" />
-                        </StackPanel>
-                        <local:HotKeyRecorder x:Name="HotKeyBox" Grid.Column="1" VerticalAlignment="Center"
-                                              HotKeyChanged="HotKeyBox_HotKeyChanged"
-                                              HotKeyRejected="HotKeyBox_HotKeyRejected"
-                                              RecordingStarted="HotKeyBox_RecordingStarted"
-                                              RecordingStopped="HotKeyBox_RecordingStopped" />
-                    </Grid>
-                </Border>
-
-                <TextBlock Text="Taskbar" Style="{StaticResource SectionHeader}" />
-
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                                <TextBlock Text="Search from the taskbar" />
+                        <Border x:Name="SetupBanner" Style="{StaticResource Card}" Visibility="Collapsed" Margin="0,0,0,4">
+                            <StackPanel>
+                                <TextBlock Text="Welcome to SemanticStart" FontWeight="SemiBold" />
                                 <TextBlock Style="{StaticResource Caption}"
-                                           Text="Pins SemanticStart to the taskbar as a button you can use in place of Windows Search. Its magnifier has a sparkle, so the two are never confused." />
+                                           Text="Review General and Indexing, then choose Build index. Indexing runs in the background and does not change your Start menu." />
                             </StackPanel>
-                            <Button x:Name="PinButton" Grid.Column="1" Content="Pin to taskbar" Style="{StaticResource FluentButton}"
-                                    VerticalAlignment="Center" Click="PinButton_Click" />
-                        </Grid>
-                        <TextBlock x:Name="PinStatus" Style="{StaticResource Caption}" Visibility="Collapsed" Margin="0,10,0,0" />
-                        <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0">
-                            <Hyperlink Click="TaskbarSettings_Click" Foreground="{DynamicResource AccentTextBrush}" TextDecorations="{x:Null}">Hide Windows Search in taskbar settings</Hyperlink>
-                        </TextBlock>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="Hotkey" />
+                                    <TextBlock x:Name="HotKeyStatus" Style="{StaticResource Caption}" />
+                                </StackPanel>
+                                <local:HotKeyRecorder x:Name="HotKeyBox" Grid.Column="1" VerticalAlignment="Center"
+                                                      HotKeyChanged="HotKeyBox_HotKeyChanged"
+                                                      HotKeyRejected="HotKeyBox_HotKeyRejected"
+                                                      RecordingStarted="HotKeyBox_RecordingStarted"
+                                                      RecordingStopped="HotKeyBox_RecordingStopped" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="PinBox" Content="Pin SemanticStart to the taskbar" Click="PinBox_Click" />
+                                <TextBlock Style="{StaticResource Caption}"
+                                           Text="Click the sparkle icon to open SemanticStart." />
+                                <TextBlock x:Name="PinStatus" Style="{StaticResource Caption}" Visibility="Collapsed" Margin="0,6,0,0" />
+                                <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0">
+                                    <Hyperlink Click="TaskbarSettings_Click" Foreground="{DynamicResource AccentTextBrush}" TextDecorations="{x:Null}">Hide Windows Search in taskbar settings</Hyperlink>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <CheckBox x:Name="LoginBox" Content="Start SemanticStart when I sign in" Checked="Setting_Changed" Unchecked="Setting_Changed" />
+                        </Border>
                     </StackPanel>
-                </Border>
+                </ScrollViewer>
+            </TabItem>
 
-                <TextBlock Text="Indexing" Style="{StaticResource SectionHeader}" />
-
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <CheckBox x:Name="BackgroundRefreshBox" Content="Keep the index up to date automatically" Checked="Setting_Changed" Unchecked="Setting_Changed" />
-                        <TextBlock Style="{StaticResource Caption}"
-                                   Text="Rescans shortly after startup, when the Start Menu changes, and hourly after that. Only new and removed items cost anything — everything unchanged is reused, so a scan of a machine that has not changed takes seconds." />
-                    </StackPanel>
-                </Border>
-
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <CheckBox x:Name="OnlineBox" Content="Look up documentation online while indexing" Checked="Setting_Changed" Unchecked="Setting_Changed" />
-                        <TextBlock Style="{StaticResource Caption}"
-                                   Text="Most installed programs describe themselves with nothing but their own name, so without this many tools can only be found if you already know what they are called. Only app and feature names are sent, only while indexing, and results are cached. What you type when searching never leaves this device." />
-                    </StackPanel>
-                </Border>
-
-
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
+            <TabItem x:Name="SearchTab" Header="Search">
+                <ScrollViewer Style="{StaticResource SectionScroller}">
+                    <Border Style="{StaticResource Card}" VerticalAlignment="Top">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" MaxWidth="180" />
+                                <ColumnDefinition Width="68" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Results shown" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <Slider x:Name="LimitSlider" Width="180" Minimum="3" Maximum="20" IsSnapToTickEnabled="True" ValueChanged="Setting_ValueChanged"
-                                        TickFrequency="1" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding ElementName=LimitSlider, Path=Value, StringFormat=F0}" Width="26"
-                                           TextAlignment="Right" Margin="10,0,0,0" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                        <Grid Margin="0,14,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Wait for typing to stop" />
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="LimitLabel" Text="Results shown" TextWrapping="Wrap"
+                                       VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <Slider x:Name="LimitSlider" Grid.Column="1" Minimum="3" Maximum="20" IsSnapToTickEnabled="True"
+                                    ValueChanged="Setting_ValueChanged" TickFrequency="1" VerticalAlignment="Center"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=LimitLabel}" />
+                            <TextBlock Grid.Column="2" Text="{Binding ElementName=LimitSlider, Path=Value, StringFormat=F0}"
+                                       TextAlignment="Right" Margin="12,0,0,0" VerticalAlignment="Center" />
+                            <StackPanel Grid.Row="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock x:Name="DebounceLabel" Text="Wait for typing to stop" TextWrapping="Wrap" />
                                 <TextBlock Text="Searches only once the query settles, so results stop rebuilding letter by letter. Enter searches immediately."
-                                           Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                                           Style="{StaticResource Caption}" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Slider x:Name="DebounceSlider" Width="180" Minimum="0" Maximum="1000" IsSnapToTickEnabled="True" ValueChanged="Setting_ValueChanged"
-                                        TickFrequency="50" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding ElementName=DebounceSlider, Path=Value, StringFormat={}{0:F0} ms}" Width="58"
-                                           TextAlignment="Right" Margin="10,0,0,0" VerticalAlignment="Center" />
-                            </StackPanel>
+                            <Slider x:Name="DebounceSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="1000" IsSnapToTickEnabled="True"
+                                    ValueChanged="Setting_ValueChanged" TickFrequency="50" VerticalAlignment="Center"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=DebounceLabel}" />
+                            <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding ElementName=DebounceSlider, Path=Value, StringFormat={}{0:F0} ms}"
+                                       TextAlignment="Right" Margin="12,0,0,0" VerticalAlignment="Center" />
                         </Grid>
-                    </StackPanel>
-                </Border>
+                    </Border>
+                </ScrollViewer>
+            </TabItem>
 
-                <Border Style="{StaticResource Card}">
+            <TabItem x:Name="IndexTab" Header="Indexing">
+                <ScrollViewer x:Name="IndexScroller" Style="{StaticResource SectionScroller}">
                     <StackPanel>
-                        <!-- Status sits beside the header rather than under the numbers: it describes
-                             the index as a whole, and below the list it read like one more statistic. -->
-                        <Grid>
-                            <TextBlock Text="Index" />
-                            <TextBlock x:Name="ProgressText" Style="{StaticResource Caption}" Text="Ready"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
-                        </Grid>
-                        <TextBlock x:Name="IndexStatsText" Style="{StaticResource Caption}" Text="Reading index..."
-                                   LineHeight="18" LineStackingStrategy="BlockLineHeight" />
-                        <!-- Counts live in their own right-aligned column so digits line up and can
-                             be compared down the list rather than read one line at a time. -->
-                        <Grid x:Name="IndexStatsGrid" Visibility="Collapsed" HorizontalAlignment="Left">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                        </Grid>
-                        <TextBlock x:Name="BackgroundNote" Style="{StaticResource Caption}" Visibility="Collapsed"
-                                   Text="You can close this window; indexing runs in the background." />
-                        <ProgressBar x:Name="ProgressBar" Height="4" Minimum="0" Maximum="1" Margin="0,10,0,10"
-                                     Background="{DynamicResource ItemHoverBrush}" Foreground="{DynamicResource AccentBrush}"
-                                     BorderThickness="0" />
-                        <Button x:Name="RebuildButton" Content="Rebuild index" Style="{StaticResource FluentButton}"
-                                HorizontalAlignment="Left" Click="RebuildButton_Click" />
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="BackgroundRefreshBox" Content="Keep the index up to date automatically" Checked="Setting_Changed" Unchecked="Setting_Changed" />
+                                <TextBlock Style="{StaticResource Caption}"
+                                           Text="Checks after startup, when the Start menu changes, and hourly. Unchanged items are reused." />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <CheckBox x:Name="OnlineBox" Content="Look up documentation online while indexing" Checked="Setting_Changed" Unchecked="Setting_Changed" />
+                                <TextBlock Style="{StaticResource Caption}"
+                                           Text="Looks up descriptions using app and feature names while indexing. Lookups are cached. Your search queries stay on this device." />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <!-- Status sits beside the header rather than under the numbers: it describes
+                                     the index as a whole, and below the list it read like one more statistic. -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Index" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="ProgressText" Grid.Column="1" Style="{StaticResource Caption}" Text="Ready"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center" TextAlignment="Right" Margin="8,0,0,0" />
+                                </Grid>
+                                <TextBlock x:Name="IndexStatsText" Style="{StaticResource Caption}" Text="Reading index..."
+                                           LineHeight="18" LineStackingStrategy="BlockLineHeight" />
+                                <!-- Counts live in their own right-aligned column so digits line up and can
+                                     be compared down the list rather than read one line at a time. -->
+                                <Grid x:Name="IndexStatsGrid" Visibility="Collapsed" HorizontalAlignment="Left">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                </Grid>
+                                <TextBlock x:Name="BackgroundNote" Style="{StaticResource Caption}" Visibility="Collapsed"
+                                           Text="You can close this window; indexing runs in the background." />
+                                <ProgressBar x:Name="ProgressBar" Height="4" Minimum="0" Maximum="1" Margin="0,10,0,10"
+                                             Background="{DynamicResource ItemHoverBrush}" Foreground="{DynamicResource AccentBrush}"
+                                             BorderThickness="0" />
+                                <Button x:Name="RebuildButton" Content="Rebuild index" Style="{StaticResource FluentButton}"
+                                        HorizontalAlignment="Left" Click="RebuildButton_Click" />
+                            </StackPanel>
+                        </Border>
+
                     </StackPanel>
-                </Border>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
 
-                <TextBlock Text="Startup" Style="{StaticResource SectionHeader}" />
-
-                <Border Style="{StaticResource Card}">
-                    <CheckBox x:Name="LoginBox" Content="Start SemanticStart when I sign in" Checked="Setting_Changed" Unchecked="Setting_Changed" />
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
-
-        <Grid Grid.Row="2" Margin="0,14,0,0">
-            <TextBlock x:Name="VersionText" VerticalAlignment="Center" HorizontalAlignment="Left"
+        <Grid Grid.Row="2" Margin="0,10,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="SaveError" Grid.ColumnSpan="2" Style="{StaticResource Caption}"
+                       Visibility="Collapsed" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="VersionText" Grid.Row="1" VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"
                        FontFamily="{DynamicResource UiFontSmall}" FontSize="{DynamicResource CaptionFontSize}"
                        Foreground="{DynamicResource SecondaryTextBrush}" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="SaveButton" Content="Save" Width="100" Margin="0,0,8,0" Style="{StaticResource AccentButton}" Click="SaveButton_Click" />
-                <Button Content="Close" Width="100" Style="{StaticResource FluentButton}" Click="CloseButton_Click" />
+            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="BuildIndexButton" Content="Build index" Width="100" Margin="0,0,8,0"
+                        Visibility="Collapsed" Style="{StaticResource AccentButton}" Click="RebuildButton_Click" />
+                <Button x:Name="CloseButton" Content="Close" Width="100" IsCancel="True"
+                        Style="{StaticResource FluentButton}" Click="CloseButton_Click" />
             </StackPanel>
         </Grid>
     </Grid>

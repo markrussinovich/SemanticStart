@@ -11,8 +11,8 @@ Add-Type -AssemblyName System.Drawing
 $out = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src\SemanticStart.App\Assets\SemanticStart.ico'))
 New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
 
-# Include 30 and 36px for the 24px taskbar button at 125% and 150% scaling.
-$sizes = 16, 20, 24, 30, 32, 36, 40, 48, 64, 128, 256
+# Native frames for 16px tray icons and 24px taskbar icons at common Windows scaling levels.
+$sizes = 16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 54, 56, 60, 64, 72, 84, 96, 128, 256
 
 function New-Mark([int]$size) {
     $bmp = New-Object Drawing.Bitmap($size, $size, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -29,27 +29,36 @@ function New-Mark([int]$size) {
     $lens.StartFigure()
     $lens.AddLine($join, $join, $s * 0.895, $s * 0.895)
 
-    # The shell uses the same icon in both themes. A dark rim keeps the silver stroke visible on
+    # The shell uses the same icon in both themes. A dark rim keeps the bright stroke visible on
     # light taskbars, and a minimum stroke width keeps the smallest frames crisp.
     $stroke = [Math]::Max(1.85, $s * 0.105)
     $rim = [Math]::Max(0.7, $s * 0.025)
-    $silver = [Drawing.Drawing2D.LinearGradientBrush]::new($g.VisibleClipBounds,
-        [Drawing.Color]::White, [Drawing.Color]::FromArgb(195, 203, 213), 90.0)
-    $outline = [Drawing.Pen]::new([Drawing.Color]::FromArgb(205, 30, 44, 61), $stroke + 2 * $rim)
-    $pen = [Drawing.Pen]::new($silver, $stroke)
+    $gradient = [Drawing.Drawing2D.LinearGradientBrush]::new($g.VisibleClipBounds,
+        [Drawing.Color]::Cyan, [Drawing.Color]::Magenta, 45.0)
+    $colors = New-Object Drawing.Drawing2D.ColorBlend
+    $colors.Positions = [single[]]@(0, 0.28, 0.6, 1)
+    $colors.Colors = @(
+        [Drawing.Color]::FromArgb(92, 255, 218)
+        [Drawing.Color]::FromArgb(31, 210, 255)
+        [Drawing.Color]::FromArgb(120, 118, 255)
+        [Drawing.Color]::FromArgb(244, 101, 234)
+    )
+    $gradient.InterpolationColors = $colors
+    $outline = [Drawing.Pen]::new([Drawing.Color]::FromArgb(220, 32, 25, 78), $stroke + 2 * $rim)
+    $pen = [Drawing.Pen]::new($gradient, $stroke)
     foreach ($p in $outline, $pen) {
         $p.StartCap = [Drawing.Drawing2D.LineCap]::Round
         $p.EndCap = [Drawing.Drawing2D.LineCap]::Round
         $g.DrawPath($p, $lens)
         $p.Dispose()
     }
-    $silver.Dispose(); $lens.Dispose()
+    $gradient.Dispose(); $lens.Dispose()
 
     # Centre the sparkle on a pixel and give its arms more weight at tray sizes.
-    $sx = [Math]::Floor($s * 0.82) + 0.5
+    $sx = [Math]::Floor($s * 0.71) + 0.5
     $sy = $s - $sx
-    $sr = [Math]::Min($s * 0.165, $sy - 0.75 * $rim)
-    $w = $sr * $(if ($size -lt 32) { 0.32 } else { 0.20 })
+    $sr = [Math]::Min($s * 0.265, $sy - 0.75 * $rim)
+    $w = $sr * $(if ($size -lt 32) { 0.40 } else { 0.27 })
     $tips = @(0, -1), @(1, 0), @(0, 1), @(-1, 0)
     $star = New-Object Drawing.Drawing2D.GraphicsPath
     for ($i = 0; $i -lt 4; $i++) {
@@ -68,7 +77,7 @@ function New-Mark([int]$size) {
     return $bmp
 }
 
-# Entries up to 64px are stored as classic BMP (DIB) and the two large ones as PNG. All-PNG is
+# Shell-sized entries are stored as classic BMP (DIB) and the two large ones as PNG. All-PNG is
 # tempting and half the size, but GDI+ cannot decode a PNG entry back into a bitmap, so anything
 # loading the icon through System.Drawing - including the tray - fails on it. BMP is universally
 # readable; PNG is only used at the sizes where the DIB would cost hundreds of KB.

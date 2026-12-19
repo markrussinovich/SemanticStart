@@ -9,6 +9,7 @@ namespace SemanticStart.App;
 internal enum TaskbarPinStatus
 {
     Pinned,
+    Unpinned,
     AlreadyPinned,
     PinnedElsewhere,
     NotAllowed,
@@ -21,6 +22,7 @@ internal enum TaskbarPinStatus
 /// (0 is first), or -1 when there is no button to point at.
 /// </summary>
 internal sealed record TaskbarPinResult(TaskbarPinStatus Status, string Message, int Index = -1);
+internal sealed record TaskbarPinState(bool? IsPinned, bool CanChange, string? Message = null);
 
 /// <summary>
 /// Pins SemanticStart to the taskbar, where it can stand in for the Windows Search button.
@@ -33,10 +35,10 @@ internal sealed record TaskbarPinResult(TaskbarPinStatus Status, string Message,
 /// interface ids, which fail the cast and come back as Unsupported rather than calling the wrong
 /// method.
 ///
-/// It can only append. There is no safe way to move the new button to the front without rewriting
+/// New pins can only be appended. There is no safe way to move the new button to the front without rewriting
 /// the user's other pins, so the result says where it landed and the user drags it.
 ///
-/// Call only from the UI thread (the list refuses other apartments) and only from an explicit click.
+/// Call only from the UI thread (the list refuses other apartments). Changes require an explicit click.
 /// </summary>
 internal static class TaskbarPin
 {
@@ -57,6 +59,7 @@ internal static class TaskbarPin
     private const uint SigdnFileSysPath = 0x80058000;
     private const int SlgpRawPath = 4;
     private const ushort VtLpwstr = 31;
+    private const int ExplorerModifyCaller = 4;
 
     private static readonly PropertyKey AppUserModelIdKey = new() { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 5 };
 
@@ -77,65 +80,108 @@ internal static class TaskbarPin
             Log.Info($"Could not set the taskbar identity (0x{hr:X8}); windows will not group with a pinned button.");
     }
 
-    /// <summary>Pins unless a SemanticStart button is already there. Never throws.</summary>
-    public static TaskbarPinResult Pin()
+    public static TaskbarPinState GetState()
+    {
+        try
+        {
+            if (IsSupported())
+            {
+                var (owner, _, removable) = Find((IPinnedList3)new TaskbandPin());
+                Marshal.FreeCoTaskMem(removable);
+                if (owner == PinOwner.OtherCopy)
+                    return new(false, false, "Another copy is pinned. Unpin it in Windows first.");
+                if (Blocked())
+                    return new(owner == PinOwner.ThisCopy, false, Result(TaskbarPinStatus.NotAllowed).Message);
+                if (owner == PinOwner.ThisCopy)
+                    return new(true, removable != 0, removable != 0 ? null : "Unpin this button from the Windows taskbar.");
+                return new(false, true);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"Could not read the taskbar pin: {ex.Message}");
+        }
+
+        return new(null, false, "Pin state unavailable. Use the Windows taskbar menu.");
+    }
+
+    public static TaskbarPinResult SetPinned(bool pinned)
     {
         TaskbarPinResult result;
         try
         {
-            result = TryPin();
+            result = TrySetPinned(pinned);
         }
         catch (Exception ex) when (ex is InvalidCastException or NotSupportedException
             || ex.HResult is ClassNotRegistered or NoInterface)
         {
             Log.Info($"Pinning to the taskbar is not available: {ex.Message}");
-            result = Result(TaskbarPinStatus.Unsupported);
+            result = Result(TaskbarPinStatus.Unsupported, pinning: pinned);
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Pinning to the taskbar failed");
-            result = Result(TaskbarPinStatus.Error, error: ex.HResult);
+            result = Result(TaskbarPinStatus.Error, error: ex.HResult, pinning: pinned);
         }
 
         Log.Info($"Taskbar pin: {result.Status}, index {result.Index}.");
         return result;
     }
 
-    private static TaskbarPinResult TryPin()
+    private static bool IsSupported() => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+        && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA;
+
+    private static TaskbarPinResult TrySetPinned(bool pinned)
     {
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
-            || Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
-            return Result(TaskbarPinStatus.Unsupported);
+        if (!IsSupported())
+            return Result(TaskbarPinStatus.Unsupported, pinning: pinned);
 
-        var (owner, index) = Find();
-        if (owner == PinOwner.ThisCopy)
-            return Result(TaskbarPinStatus.AlreadyPinned, index);
-        if (owner == PinOwner.OtherCopy)
-            return Result(TaskbarPinStatus.PinnedElsewhere, index);
-        if (Blocked())
-            return Result(TaskbarPinStatus.NotAllowed);
+        var list = (IPinnedList3)new TaskbandPin();
+        var (owner, index, removable) = Find(list);
+        try
+        {
+            if (owner == PinOwner.OtherCopy)
+                return Result(TaskbarPinStatus.PinnedElsewhere, index);
+            if (pinned && owner == PinOwner.ThisCopy)
+                return Result(TaskbarPinStatus.AlreadyPinned, index);
+            if (!pinned && owner == PinOwner.None)
+                return Result(TaskbarPinStatus.Unpinned);
+            if (Blocked())
+                return Result(TaskbarPinStatus.NotAllowed);
 
-        Marshal.ThrowExceptionForHR(((IPinnedList3)new TaskbandPin()).PinShellLink(DisplayName, MakeLink()));
+            if (pinned)
+                Marshal.ThrowExceptionForHR(list.PinShellLink(DisplayName, MakeLink()));
+            else if (removable != 0)
+                Marshal.ThrowExceptionForHR(list.Modify(removable, 0, ExplorerModifyCaller));
+            else
+                return Result(TaskbarPinStatus.Unsupported, pinning: false);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(removable);
+        }
 
-        // The shell's other pinning routes report success and pin nothing, so a pin only counts
-        // once the list shows it as ours.
-        (owner, index) = Find();
+        (owner, index, removable) = Find((IPinnedList3)new TaskbandPin());
+        Marshal.FreeCoTaskMem(removable);
         return owner switch
         {
-            PinOwner.ThisCopy => Result(TaskbarPinStatus.Pinned, index),
+            PinOwner.ThisCopy when pinned => Result(TaskbarPinStatus.Pinned, index),
+            PinOwner.None when !pinned => Result(TaskbarPinStatus.Unpinned),
             PinOwner.OtherCopy => Result(TaskbarPinStatus.PinnedElsewhere, index),
-            _ => Result(TaskbarPinStatus.Unsupported),
+            _ => Result(TaskbarPinStatus.Unsupported, pinning: pinned),
         };
     }
 
-    private static TaskbarPinResult Result(TaskbarPinStatus status, int index = -1, int error = 0) => new(status, status switch
+    private static TaskbarPinResult Result(TaskbarPinStatus status, int index = -1, int error = 0, bool pinning = true) => new(status, status switch
     {
         TaskbarPinStatus.Pinned when index == 0 => "Pinned as the first app on the taskbar.",
         TaskbarPinStatus.Pinned => $"Pinned. {DragHint}",
+        TaskbarPinStatus.Unpinned => "Unpinned from the taskbar.",
         TaskbarPinStatus.AlreadyPinned when index == 0 => "Already pinned as the first app on the taskbar.",
         TaskbarPinStatus.AlreadyPinned => $"Already pinned. {DragHint}",
         TaskbarPinStatus.PinnedElsewhere => "A different SemanticStart button is already pinned. To avoid two buttons, right-click it on the taskbar, choose Unpin from taskbar, then pin again here.",
-        TaskbarPinStatus.NotAllowed => "Pinning to the taskbar is turned off by a policy on this PC.",
+        TaskbarPinStatus.NotAllowed => "Changing taskbar pins is turned off by a policy on this PC.",
+        _ when !pinning => "Couldn't unpin SemanticStart. Right-click its taskbar button and choose Unpin from taskbar instead.",
         TaskbarPinStatus.Unsupported => $"Windows didn't let SemanticStart pin itself. {ManualHint}",
         _ => $"Couldn't pin SemanticStart (error 0x{error:X8}). {ManualHint}",
     }, index);
@@ -163,20 +209,25 @@ internal static class TaskbarPin
 
     private static bool IsOurs(string? id) => string.Equals(id, AppUserModelId, StringComparison.OrdinalIgnoreCase);
 
+    internal static bool CanRemove(string? pinnedId, string? linkId, string? linkTarget, string exe) =>
+        !string.IsNullOrEmpty(exe) && string.Equals(linkTarget, exe, StringComparison.OrdinalIgnoreCase)
+        && (pinnedId is null || IsOurs(pinnedId)) && (linkId is null || IsOurs(linkId))
+        && (IsOurs(pinnedId) || IsOurs(linkId));
+
     /// <summary>
     /// The first pinned button that belongs to any copy of SemanticStart, in the shell's own order,
     /// which is the order on screen.
     /// </summary>
-    private static (PinOwner Owner, int Index) Find()
+    // The caller owns Removable and must free it.
+    private static (PinOwner Owner, int Index, nint Removable) Find(IPinnedList3 list)
     {
         var exe = Environment.ProcessPath ?? string.Empty;
-        var list = (IPinnedList3)new TaskbandPin();
         list.EnumObjects(out var items);
         for (var index = 0; ; index++)
         {
             Marshal.ThrowExceptionForHR(items.Next(1, out var item, out var fetched));
             if (fetched == 0)
-                return (PinOwner.None, -1);
+                return (PinOwner.None, -1, 0);
 
             try
             {
@@ -188,7 +239,14 @@ internal static class TaskbarPin
 
                 var owner = Owner(pinnedId, linkId, linkTarget, exe);
                 if (owner != PinOwner.None)
-                    return (owner, index);
+                {
+                    if (!CanRemove(pinnedId, linkId, linkTarget, exe))
+                        return (owner, index, 0);
+
+                    var removable = item;
+                    item = 0;
+                    return (owner, index, removable);
+                }
             }
             finally
             {
@@ -372,5 +430,10 @@ internal static class TaskbarPin
 
         [PreserveSig]
         int PinShellLink([MarshalAs(UnmanagedType.LPWStr)] string displayName, IShellLinkW link);
+
+        void GetPinnedItemForAppID();
+
+        [PreserveSig]
+        int Modify(nint unpin, nint pin, int caller);
     }
 }

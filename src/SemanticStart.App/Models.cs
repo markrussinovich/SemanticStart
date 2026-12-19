@@ -283,7 +283,6 @@ public sealed class OverlayViewModel : ObservableObject
     private int _selectedIndex = -1;
     private bool _isSearching;
     private bool _isResultsActive;
-    private bool _isShowingMostUsed;
 
     public OverlayViewModel(SemanticSearchService searchService, IconProvider iconProvider, AppSettings settings)
         : this(settings, searchService.SearchAsync, searchService.LaunchAsync, iconProvider.GetIconAsync,
@@ -368,12 +367,6 @@ public sealed class OverlayViewModel : ObservableObject
         private set => SetProperty(ref _isSearching, value);
     }
 
-    public bool IsShowingMostUsed
-    {
-        get => _isShowingMostUsed;
-        private set => SetProperty(ref _isShowingMostUsed, value);
-    }
-
     public async Task SearchNowAsync(string query, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested || !string.Equals(query, Query, StringComparison.Ordinal))
@@ -400,7 +393,6 @@ public sealed class OverlayViewModel : ObservableObject
                 Results.Add(new SearchResultItem(hit));
 
             _resultsQuery = query;
-            IsShowingMostUsed = Results.Count > 0 && string.IsNullOrWhiteSpace(query);
             SelectedIndex = Results.Count > 0 ? 0 : -1;
             IsResultsActive = false;
             var (count, isIndexing) = _indexState();
@@ -449,6 +441,9 @@ public sealed class OverlayViewModel : ObservableObject
         if (_isActive)
             _ = SearchNowAsync(Query, CancellationToken.None);
     }
+
+    internal void ApplySearchDebounce(int milliseconds) =>
+        _debouncer.Interval = TimeSpan.FromMilliseconds(milliseconds);
 
     public void MoveSelection(int delta)
     {
@@ -532,7 +527,6 @@ public sealed class OverlayViewModel : ObservableObject
         _debouncer.Cancel();
         CancelSearch();
         _resultsQuery = null;
-        IsShowingMostUsed = false;
         IsSearching = false;
     }
 

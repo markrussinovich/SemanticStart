@@ -27,6 +27,7 @@ public sealed class SearchDebouncer(TimeSpan interval, Func<CancellationToken, T
     public const int MaxHeldKeyExtensions = 20;
 
     private CancellationTokenSource? _pending;
+    internal TimeSpan Interval { get; set; } = interval;
 
     /// <summary>
     /// Abandons the pending run and schedules <paramref name="run"/> in its place. An interval of
@@ -39,8 +40,9 @@ public sealed class SearchDebouncer(TimeSpan interval, Func<CancellationToken, T
         Cancel();
         var cts = new CancellationTokenSource();
         _pending = cts;
+        var delay = Interval;
 
-        if (interval <= TimeSpan.Zero)
+        if (delay <= TimeSpan.Zero)
         {
             _ = run(cts.Token);
             return;
@@ -50,14 +52,14 @@ public sealed class SearchDebouncer(TimeSpan interval, Func<CancellationToken, T
         {
             try
             {
-                await Task.Delay(interval, cts.Token).ConfigureAwait(false);
+                await Task.Delay(delay, cts.Token).ConfigureAwait(false);
 
                 for (var held = 0; held < MaxHeldKeyExtensions; held++)
                 {
                     if (!await isEditingKeyHeld(cts.Token).ConfigureAwait(false))
                         break;
 
-                    await Task.Delay(interval, cts.Token).ConfigureAwait(false);
+                    await Task.Delay(delay, cts.Token).ConfigureAwait(false);
                 }
 
                 cts.Token.ThrowIfCancellationRequested();

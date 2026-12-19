@@ -28,11 +28,9 @@ public class SettingsWindowSmokeTests
     {
         Exception? failure = null;
         string? hotKeyText = null;
-        var saveEnabledAfterEdit = false;
         var backgroundNoteVisibleWhenIdle = true;
         (int Lines, int BoldValues) statsShape = default;
         var statsHasSummaryRule = false;
-        var setupRendered = false;
 
         var thread = new Thread(() =>
         {
@@ -58,20 +56,28 @@ public class SettingsWindowSmokeTests
                 var searchService = new SemanticSearchService(settings);
                 var activation = new ActivationManager(Dispatcher.CurrentDispatcher, () => { }, settings);
 
-                var rebuilds = new IndexRebuildCoordinator(searchService);
+                AppSettings? rebuiltWith = null;
+                var rebuilds = new IndexRebuildCoordinator((options, _, _, _) =>
+                {
+                    rebuiltWith = options;
+                    return Task.CompletedTask;
+                }, () => 0);
 
-                var window = new SettingsWindow(settingsService, searchService, activation, rebuilds);
+                SettingsWindow ShowWindow(bool setupMode = false)
+                {
+                    // Templates are applied on show. Render without stealing focus.
+                    var shown = new SettingsWindow(settingsService, searchService, activation, rebuilds, setupMode)
+                    {
+                        Opacity = 0,
+                        ShowActivated = false,
+                        ShowInTaskbar = false,
+                    };
+                    shown.Show();
+                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+                    return shown;
+                }
 
-                // Control templates are applied on show, not on construct, so anything a template
-                // does to a value set in the constructor stays invisible until the window renders.
-                // Kept off-screen and unactivated so the suite does not steal focus.
-                window.WindowStartupLocation = WindowStartupLocation.Manual;
-                window.Left = -32000;
-                window.Top = -32000;
-                window.ShowActivated = false;
-                window.ShowInTaskbar = false;
-                window.Show();
-                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+                var window = ShowWindow();
 
                 hotKeyText = window.HotKeyDisplayText;
 
@@ -84,33 +90,49 @@ public class SettingsWindowSmokeTests
                 statsShape = window.IndexStatsShape;
                 statsHasSummaryRule = window.IndexStatsHasSummaryRule;
 
-                // Save tracks edits. It starts disabled only once settings have been written at
-                // least once, so the meaningful assertion is that editing turns it on.
-                window.MarkDirty();
-                saveEnabledAfterEdit = window.IsSaveEnabled;
+                ((CheckBox)window.FindName("OnlineBox")).IsChecked = false;
+                ((Slider)window.FindName("LimitSlider")).Value = 12;
+                Assert.True(settingsService.SaveOverlayHeight(488));
+                ((Slider)window.FindName("DebounceSlider")).Value = 0;
+                var saved = new AppSettingsService().Load();
+                Assert.False(saved.AllowOnlineEnrichment);
+                Assert.Equal(12, saved.ResultLimit);
+                Assert.Equal(0, saved.SearchDebounceMilliseconds);
+                Assert.Equal(488d, saved.OverlayHeightDip);
+                Assert.False(((Button)window.FindName("BuildIndexButton")).IsVisible);
 
                 // Nothing is rebuilding, so the note about closing the window must stay hidden.
                 backgroundNoteVisibleWhenIdle = window.IsBackgroundNoteVisible;
 
-                window.Close();
+                VerifySettingsTabsFitWithoutScrolling(window);
+                VerifySettingsFitSmallWorkArea(window);
+                Click(window, "CloseButton");
+                Assert.False(window.IsVisible);
+                Assert.Equal(saved, settingsService.Load());
 
-                // First run uses this same window in setup mode; it has to render with the welcome
-                // banner and the Build index action rather than failing on a style lookup.
-                var setupWindow = new SettingsWindow(settingsService, searchService, activation, rebuilds, setupMode: true)
-                {
-                    WindowStartupLocation = WindowStartupLocation.Manual,
-                    Left = -32000,
-                    Top = -32000,
-                    ShowActivated = false,
-                    ShowInTaskbar = false,
-                };
-                setupWindow.Show();
-                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
-                setupRendered = setupWindow.IsSetupMode && setupWindow.Title.Contains("Set up")
-                    && setupWindow.PrimaryActionText == "Build index" && setupWindow.IsSaveEnabled;
+                var setupWindow = ShowWindow(setupMode: true);
+                Assert.True(setupWindow.IsSetupMode && setupWindow.Title.Contains("Set up"));
+                Assert.True(((Button)setupWindow.FindName("BuildIndexButton")).IsVisible);
+                VerifySettingsTabsFitWithoutScrolling(setupWindow);
+                VerifySettingsFitSmallWorkArea(setupWindow);
+                ((CheckBox)setupWindow.FindName("OnlineBox")).IsChecked = true;
+                Click(setupWindow, "CloseButton");
+                Assert.Equal(saved, settingsService.Load());
+                Assert.Null(rebuiltWith);
+
+                setupWindow = ShowWindow(setupMode: true);
+                ((CheckBox)setupWindow.FindName("OnlineBox")).IsChecked = true;
+                // Exercise setup persistence without modifying the machine's startup registration.
+                ((CheckBox)setupWindow.FindName("LoginBox")).IsChecked = saved.LaunchAtLogin;
+                Click(setupWindow, "BuildIndexButton");
+                Assert.False(setupWindow.IsSetupMode);
+                Assert.Same(setupWindow.FindName("IndexTab"), ((TabControl)setupWindow.FindName("SettingsTabs")).SelectedItem);
+                Assert.NotNull(rebuiltWith);
+                Assert.True(rebuiltWith.SetupCompleted && rebuiltWith.AllowOnlineEnrichment);
+                Assert.Equal(rebuiltWith, settingsService.Load());
                 setupWindow.Close();
 
-                VerifyOverlayCards(searchService, settings);
+                VerifyOverlayCards(searchService, settings, new AppSettingsService().Load().OverlayHeightDip);
             }
             catch (Exception ex)
             {
@@ -138,12 +160,110 @@ public class SettingsWindowSmokeTests
         // total reads as one more category that happens to be far larger than the rest.
         Assert.True(statsHasSummaryRule, "Nothing separated the totals from the per-category counts.");
 
-        Assert.True(saveEnabledAfterEdit, "Save stayed disabled after a setting was changed, so the change cannot be committed.");
         Assert.False(backgroundNoteVisibleWhenIdle, "The 'indexing runs in the background' note showed with no rebuild running.");
-        Assert.True(setupRendered, "First-run setup did not render with Build index as the footer's primary action.");
     }
 
-    private static void VerifyOverlayCards(SemanticSearchService searchService, AppSettings settings)
+    private static void Click(Window window, string name) =>
+        ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void VerifySettingsTabsFitWithoutScrolling(SettingsWindow window)
+    {
+        var tabs = (TabControl)window.FindName("SettingsTabs");
+        foreach (var workArea in new[] { new Size(580, 750), new Size(800, 750) })
+        {
+            window.LimitToWorkArea(workArea);
+            window.UpdateLayout();
+            var initialSize = window.RenderSize;
+            foreach (TabItem tab in tabs.Items)
+            {
+                tabs.SelectedItem = tab;
+                window.UpdateLayout();
+                var scroll = (ScrollViewer)tab.Content;
+                Assert.True(scroll.ViewportHeight > 0 && scroll.ScrollableHeight == 0,
+                    $"{tab.Header} required {scroll.ScrollableHeight} DIPs of scrolling in a {workArea.Width} x {workArea.Height} DIP work area (window {window.ActualHeight}, viewport {scroll.ViewportHeight}).");
+                Assert.True(window.ActualHeight <= (workArea.Width >= 800 ? 580 : workArea.Height));
+                Assert.Equal(initialSize, window.RenderSize);
+                var card = scroll.Content is StackPanel stack ? (Border)stack.Children.Cast<UIElement>().First(child => child.IsVisible)
+                    : (Border)scroll.Content;
+                var close = (Button)window.FindName("CloseButton");
+                Assert.InRange(Math.Abs(RightEdge(card, window) - RightEdge(close, window)), 0, 1);
+                if (tab == window.FindName("SearchTab"))
+                {
+                    Assert.True(card.ActualHeight + card.Margin.Bottom < scroll.ViewportHeight,
+                        "The Search card should end after its controls, leaving the window background below.");
+                    VerifySearchSliderAlignment(window);
+                }
+            }
+        }
+        tabs.SelectedIndex = 0;
+        window.LimitToWorkArea(new Size(1280, 900));
+        window.UpdateLayout();
+
+        var general = (TabItem)tabs.Items[0];
+        var search = (TabItem)tabs.Items[1];
+        var generalBounds = general.TransformToAncestor(tabs).TransformBounds(new Rect(general.RenderSize));
+        var searchBounds = search.TransformToAncestor(tabs).TransformBounds(new Rect(search.RenderSize));
+        var content = (ScrollViewer)general.Content;
+        var contentOrigin = content.TranslatePoint(new Point(), tabs);
+        Assert.True(generalBounds.Bottom <= searchBounds.Top && generalBounds.Right <= contentOrigin.X,
+            "The section headers should stack vertically to the left of the selected page.");
+    }
+
+    private static double RightEdge(FrameworkElement element, Window window) =>
+        element.TranslatePoint(new Point(element.ActualWidth, 0), window).X;
+
+    private static void VerifySearchSliderAlignment(SettingsWindow window)
+    {
+        var limit = (Slider)window.FindName("LimitSlider");
+        var debounce = (Slider)window.FindName("DebounceSlider");
+        Assert.InRange(Math.Abs(limit.TranslatePoint(new Point(), window).X - debounce.TranslatePoint(new Point(), window).X), 0, 1);
+        Assert.InRange(Math.Abs(RightEdge(limit, window) - RightEdge(debounce, window)), 0, 1);
+    }
+
+    private static void VerifySettingsFitSmallWorkArea(SettingsWindow window)
+    {
+        // Approximate an 800x600 screen at 200% scaling with the taskbar taking up some space.
+        var workArea = new Size(400, 276);
+        var originalWidth = window.ActualWidth;
+        var originalHeight = window.ActualHeight;
+        window.LimitToWorkArea(workArea);
+        var tabs = (TabControl)window.FindName("SettingsTabs");
+        tabs.SelectedItem = window.FindName("SearchTab");
+        window.UpdateLayout();
+
+        Assert.Equal(Dock.Top, tabs.TabStripPlacement);
+        Assert.True(window.ActualWidth <= workArea.Width && window.ActualHeight <= workArea.Height,
+            $"Settings exceeded the work area: {window.ActualWidth} x {window.ActualHeight}.");
+
+        var debounce = (Slider)window.FindName("DebounceSlider");
+        Assert.True(debounce.IsVisible && debounce.ActualWidth >= 48, "The Search tab should show a usable typing-delay slider.");
+        VerifySearchSliderAlignment(window);
+        Assert.False(((CheckBox)window.FindName("OnlineBox")).IsVisible);
+
+        tabs.SelectedItem = window.FindName("IndexTab");
+        window.UpdateLayout();
+        Assert.False(debounce.IsVisible);
+        var scroll = (ScrollViewer)window.FindName("IndexScroller");
+        Assert.True(scroll.ViewportHeight > 0 && scroll.ScrollableHeight > 0,
+            "The Indexing tab should scroll on a short display.");
+        scroll.ScrollToEnd();
+        window.UpdateLayout();
+        Assert.Equal(scroll.ScrollableHeight, scroll.VerticalOffset);
+
+        var close = (Button)window.FindName("CloseButton");
+        var actions = (StackPanel)close.Parent;
+        var footerBounds = actions.TransformToAncestor(window).TransformBounds(new Rect(actions.RenderSize));
+        Assert.True(new Rect(window.RenderSize).Contains(footerBounds),
+            "The footer actions should stay within the window while the settings body scrolls.");
+
+        window.LimitToWorkArea(new Size(1280, 900));
+        tabs.SelectedIndex = 0;
+        window.UpdateLayout();
+        Assert.True(window.ActualWidth >= originalWidth, "Settings stayed narrow on a wider display.");
+        Assert.True(window.ActualHeight >= originalHeight, "Settings stayed compressed on a taller display.");
+    }
+
+    private static void VerifyOverlayCards(SemanticSearchService searchService, AppSettings settings, double? overlayHeightDip)
     {
         using var icons = new IconProvider();
         var viewModel = new OverlayViewModel(searchService, icons, settings);
@@ -167,7 +287,7 @@ public class SettingsWindowSmokeTests
         }
         viewModel.SelectedIndex = 0;
 
-        var overlay = new OverlayWindow(viewModel)
+        var overlay = new OverlayWindow(viewModel, overlayHeightDip)
         {
             Left = -32000,
             Top = -32000,
@@ -177,6 +297,15 @@ public class SettingsWindowSmokeTests
         {
             overlay.Show();
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Loaded);
+            var workArea = new System.Drawing.Rectangle(-32000, -32000, 1200, 900);
+            var shortWorkArea = new System.Drawing.Rectangle(workArea.X, workArea.Y, workArea.Width, 300);
+            foreach (var (work, height) in new[] { (workArea, 732), (shortWorkArea, 300), (workArea, 732) })
+            {
+                overlay.PositionInWorkArea(work, scale: 1.5);
+                overlay.UpdateLayout();
+                Assert.Equal(work.Bottom - height, overlay.PointToScreen(new Point()).Y, precision: 0);
+                Assert.Equal(work.Bottom, overlay.PointToScreen(new Point(0, overlay.ActualHeight)).Y, precision: 0);
+            }
             overlay.UpdateLayout();
 
             var search = (TextBox)overlay.FindName("SearchBox");

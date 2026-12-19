@@ -45,4 +45,15 @@ public sealed class TaskbarButtonTests
     {
         Assert.Equal(expected, TaskbarPin.Owner(pinnedId, linkId, linkTarget, Exe).ToString());
     }
+
+    [Theory]
+    [InlineData(true, TaskbarPin.AppUserModelId, null, Exe)]
+    [InlineData(true, null, TaskbarPin.AppUserModelId, Exe)]
+    [InlineData(false, TaskbarPin.AppUserModelId, null, null)]
+    [InlineData(false, TaskbarPin.AppUserModelId, null, @"D:\Downloads\SemanticStart\SemanticStart.App.exe")]
+    [InlineData(false, TaskbarPin.AppUserModelId, "Contoso.Notes", Exe)]
+    public void UnpinningRequiresAConfirmedShortcutForThisExecutable(bool expected, string? pinnedId, string? linkId, string? target)
+    {
+        Assert.Equal(expected, TaskbarPin.CanRemove(pinnedId, linkId, target, Exe));
+    }
 }

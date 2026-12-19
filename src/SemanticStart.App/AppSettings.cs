@@ -38,6 +38,7 @@ public sealed record AppSettings
     public bool AllowOnlineEnrichment { get; init; } = true;
     public int ResultLimit { get; init; } = 8;
     public bool LaunchAtLogin { get; init; }
+    public double? OverlayHeightDip { get; init; }
 
     /// <summary>
     /// How long to wait for typing to stop before searching. See OverlayViewModel.DebounceSearch
@@ -82,14 +83,21 @@ public sealed class AppSettingsService
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() },
     };
+    private readonly object _fileLock = new();
 
     public AppSettings Load()
+    {
+        lock (_fileLock)
+            return LoadCore() with { LaunchAtLogin = IsLaunchAtLoginEnabled() };
+    }
+
+    private static AppSettings LoadCore()
     {
         try
         {
             AppPaths.EnsureCreated();
             if (!File.Exists(AppPaths.SettingsFile))
-                return new AppSettings { LaunchAtLogin = IsLaunchAtLoginEnabled() };
+                return new AppSettings();
 
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), JsonOptions) ?? new AppSettings();
 
@@ -107,33 +115,39 @@ public sealed class AppSettingsService
                 ResultLimit = Math.Clamp(settings.ResultLimit, 3, 20),
                 SearchDebounceMilliseconds = Math.Clamp(settings.SearchDebounceMilliseconds, 0, 2000),
                 RefreshIntervalMinutes = Math.Clamp(settings.RefreshIntervalMinutes, 15, 24 * 60),
-                LaunchAtLogin = IsLaunchAtLoginEnabled(),
             };
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to load settings");
-            return new AppSettings { LaunchAtLogin = IsLaunchAtLoginEnabled() };
+            return new AppSettings();
         }
     }
 
-    /// <summary>
-    /// Whether anything has ever been written. False on a first run, where Save is a real action
-    /// even with nothing edited: it is what turns the defaults on screen into a stored choice.
-    /// </summary>
-    public bool HasSavedSettings => File.Exists(AppPaths.SettingsFile);
+    internal bool SaveOptions(AppSettings options, bool updateLaunchAtLogin) =>
+        Update(current => options with { OverlayHeightDip = current.OverlayHeightDip }, updateLaunchAtLogin);
 
-    public void Save(AppSettings settings)
+    internal bool SaveOverlayHeight(double heightDip) =>
+        Update(current => current with { OverlayHeightDip = heightDip }, updateLaunchAtLogin: false);
+
+    private bool Update(Func<AppSettings, AppSettings> update, bool updateLaunchAtLogin)
     {
         try
         {
-            AppPaths.EnsureCreated();
-            File.WriteAllText(AppPaths.SettingsFile, JsonSerializer.Serialize(settings, JsonOptions));
-            SetLaunchAtLogin(settings.LaunchAtLogin);
+            lock (_fileLock)
+            {
+                var settings = update(LoadCore());
+                if (updateLaunchAtLogin)
+                    SetLaunchAtLogin(settings.LaunchAtLogin);
+
+                File.WriteAllText(AppPaths.SettingsFile, JsonSerializer.Serialize(settings, JsonOptions));
+            }
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to save settings");
+            return false;
         }
     }
 
@@ -173,30 +187,23 @@ public sealed class AppSettingsService
 
     private static void SetLaunchAtLogin(bool enabled)
     {
-        try
+        using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
+        if (enabled)
         {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
-            if (enabled)
+            var exe = CurrentExecutablePath();
+            if (!string.IsNullOrWhiteSpace(exe))
             {
-                var exe = CurrentExecutablePath();
-                if (!string.IsNullOrWhiteSpace(exe))
-                {
-                    key.SetValue(RunValueName, BuildStartupCommand(exe));
+                key.SetValue(RunValueName, BuildStartupCommand(exe));
 
-                    // Task Manager records disabled startup entries separately from the Run key.
-                    // Re-enabling the checkbox is an explicit request to clear that veto.
-                    using var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedKeyPath, writable: true);
-                    approved?.DeleteValue(RunValueName, throwOnMissingValue: false);
-                }
-            }
-            else
-            {
-                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+                // Task Manager records disabled startup entries separately from the Run key.
+                // Re-enabling the checkbox is an explicit request to clear that veto.
+                using var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedKeyPath, writable: true);
+                approved?.DeleteValue(RunValueName, throwOnMissingValue: false);
             }
         }
-        catch (Exception ex)
+        else
         {
-            Log.Error(ex, "Failed to update startup registration");
+            key.DeleteValue(RunValueName, throwOnMissingValue: false);
         }
     }
 
