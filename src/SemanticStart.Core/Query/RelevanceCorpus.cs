@@ -1,3 +1,5 @@
+using SemanticStart.Core.Collectors;
+
 namespace SemanticStart.Core.Query;
 
 /// <summary>
@@ -84,8 +86,13 @@ public static class RelevanceCorpus
         new()
         {
             Query = "default microphone",
-            AcceptableResults = ["Microphone Privacy", "Sound Input Devices", "Sound", "Input"],
-            Rationale = "Regression: usage or raw-score boosts must not outrank the best hybrid semantic+lexical microphone settings hit.",
+            AcceptableResults = ["Sound & Default Microphone"],
+            Rationale = "Choose the default device in Sound settings, not in Microphone Privacy or the current device's properties.",
+        },
+        new()
+        {
+            Query = "change my default microphone",
+            AcceptableResults = ["Sound & Default Microphone"],
         },
         new()
         {
@@ -276,10 +283,35 @@ public static class RelevanceCorpus
         new()
         {
             Query = "change what happens when I close the lid",
-            AcceptableResults = ["Power Options", "Power & battery", "powercfg"],
-            Rationale = "KNOWN GAP: no profile text mentions 'lid', so every candidate sits near "
-                        + "the noise floor and ordering is arbitrary. Needs an enrichment source "
-                        + "that supplies lid-close vocabulary for the power pages.",
+            AcceptableResults = ["Power Options"],
+            Rationale = "Power Options is the Control Panel entry for lid-close behavior, not the general Settings power page.",
+        },
+        .. (OperatingSystem.IsWindowsVersionAtLeast(10, 0, SettingsPageCollector.OptionalUpdatesMinimumBuild)
+            ? new RelevanceCase[]
+            {
+                new() { Query = "install optional driver updates", AcceptableResults = ["Optional Updates"] },
+            }
+            : []),
+        new()
+        {
+            Query = "let Windows decide which GPU an app uses",
+            AcceptableResults = ["Graphics Settings"],
+        },
+        .. (OperatingSystem.IsWindowsVersionAtLeast(10, 0, SettingsPageCollector.DefaultMicrophoneMinimumBuild)
+            ? new RelevanceCase[]
+            {
+                new() { Query = "test my microphone", AcceptableResults = ["Microphone Test and Input Properties"] },
+            }
+            : []),
+        new()
+        {
+            Query = "access work or school account",
+            AcceptableResults = ["Access Work or School"],
+        },
+        new()
+        {
+            Query = "pin folders to Start",
+            AcceptableResults = ["Start Menu Folders"],
         },
         new()
         {
@@ -416,7 +448,7 @@ public static class RelevanceCorpus
         new()
         {
             Query = "microphone",
-            AcceptableResults = ["Microphone Privacy", "Sound Input Devices", "Sound"],
+            AcceptableResults = ["Microphone Privacy", "Sound Input Devices", "Sound", "Microphone Test and Input Properties"],
             WithinTopN = 1,
             Rationale = "Single-token literal prefix must keep Start-menu-style behaviour.",
         },

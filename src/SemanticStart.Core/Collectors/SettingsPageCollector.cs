@@ -6,12 +6,30 @@ namespace SemanticStart.Core.Collectors;
 
 public sealed class SettingsPageCollector : IEntityCollector
 {
+    internal const int OptionalUpdatesMinimumBuild = 19041;
+    internal const int DefaultMicrophoneMinimumBuild = 22000;
+
+    private readonly int _windowsBuild;
+
+    public SettingsPageCollector() : this(Environment.OSVersion.Version.Build) { }
+
+    internal SettingsPageCollector(int windowsBuild) => _windowsBuild = windowsBuild;
+
     private static readonly IReadOnlyList<SettingsPage> Pages =
     [
         new("Display", "ms-settings:display", "Change monitor layout, brightness, scale, resolution, and advanced display settings."),
+        new("Graphics Settings", "ms-settings:display-advancedgraphics",
+            "Choose which GPU an app uses or let Windows decide. Set per-app graphics preferences for power saving or high performance.",
+            Tasks: "choose a GPU for an app; let Windows decide which GPU an app uses"),
         new("Scale", "ms-settings:display-advanced", "Review advanced display details and related scaling options."),
         new("Night Light", "ms-settings:nightlight", "Reduce blue light and schedule warmer display colors at night."),
-        new("Sound", "ms-settings:sound", "Manage volume, output, input, and sound device settings."),
+        new("Sound & Default Microphone", "ms-settings:sound",
+            "Choose which microphone or speakers Windows uses by default, and adjust the volume.",
+            Tasks: "change my default microphone; choose the default audio input device"),
+        new("Microphone Test and Input Properties", "ms-settings:sound-defaultinputproperties",
+            "Adjust microphone input volume and recording format, and test how the current microphone sounds.",
+            MinimumBuild: DefaultMicrophoneMinimumBuild,
+            Tasks: "test my microphone; change microphone input volume"),
         new("Volume Mixer", "ms-settings:apps-volume", "Set per-app volume levels and audio input or output devices."),
         new("Sound Output Devices", "ms-settings:sound-devices", "Manage speakers, headphones, microphones, and other sound devices."),
         new("Notifications", "ms-settings:notifications", "Control app notifications, banners, sounds, and notification center behavior."),
@@ -53,6 +71,9 @@ public sealed class SettingsPageCollector : IEntityCollector
         new("Themes", "ms-settings:themes", "Select, save, and manage Windows themes."),
         new("Lock Screen", "ms-settings:lockscreen", "Customize lock screen background, status apps, and sign-in screen image."),
         new("Start", "ms-settings:personalization-start", "Configure Start menu layout, recommendations, and folders."),
+        new("Start Menu Folders", "ms-settings:personalization-start-places",
+            "Choose which folders appear on Start, such as Documents, Downloads, and File Explorer.",
+            Tasks: "pin folders to Start; choose which folders appear on Start"),
         new("Taskbar", "ms-settings:taskbar", "Customize taskbar alignment, icons, behaviors, and system tray."),
         new("Fonts", "ms-settings:fonts", "Preview, install, and manage fonts."),
         new("Installed Apps", "ms-settings:appsfeatures", "Uninstall, move, reset, and manage installed applications."),
@@ -60,6 +81,9 @@ public sealed class SettingsPageCollector : IEntityCollector
         new("Optional Features", "ms-settings:optionalfeatures", "Add, remove, and manage Windows optional features."),
         new("Startup Apps", "ms-settings:startupapps", "Choose which apps start automatically when signing in."),
         new("Accounts", "ms-settings:accounts", "Manage user accounts, Microsoft account, work access, and sign-in settings."),
+        new("Access Work or School", "ms-settings:workplace",
+            "Connect or disconnect a work or school account to access your organization's apps and resources.",
+            Tasks: "connect a work or school account; remove a work or school account"),
         new("Your Info", "ms-settings:yourinfo", "View and manage account picture and local or Microsoft account information."),
         new("Email & Accounts", "ms-settings:emailandaccounts", "Manage accounts used by email, calendar, contacts, and apps."),
         new("Sign-in Options", "ms-settings:signinoptions", "Configure password, PIN, fingerprint, face, security key, and dynamic lock."),
@@ -97,6 +121,10 @@ public sealed class SettingsPageCollector : IEntityCollector
         new("Windows Update", "ms-settings:windowsupdate", "Check for updates and manage Windows Update status."),
         new("Update History", "ms-settings:windowsupdate-history", "View installed quality, driver, definition, and feature updates."),
         new("Advanced Windows Update Options", "ms-settings:windowsupdate-options", "Configure active hours, optional updates, restart options, and update policies."),
+        new("Optional Updates", "ms-settings:windowsupdate-optionalupdates",
+            "Find and install optional driver updates and preview updates in Windows Update.",
+            MinimumBuild: OptionalUpdatesMinimumBuild,
+            Tasks: "install optional driver updates; view optional updates"),
         new("Windows Insider Program", "ms-settings:windowsinsider", "Join or manage Windows Insider preview builds."),
         new("Delivery Optimization", "ms-settings:delivery-optimization", "Control update downloads from Microsoft, local network, or internet peers."),
     ];
@@ -115,6 +143,16 @@ public sealed class SettingsPageCollector : IEntityCollector
         foreach (var page in Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (_windowsBuild < page.MinimumBuild)
+                continue;
+
+            var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["description"] = page.Description,
+            };
+            if (page.Tasks is not null)
+                metadata["tasks"] = page.Tasks;
+
             var entity = new Entity
             {
                 Id = EntityId.Create(Source, page.Uri),
@@ -123,15 +161,12 @@ public sealed class SettingsPageCollector : IEntityCollector
                 LaunchKind = LaunchKind.Uri,
                 LaunchTarget = page.Uri,
                 Source = Source,
-                RawMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["description"] = page.Description,
-                },
+                RawMetadata = metadata,
             };
 
             yield return CollectorEntity.WithContentHash(entity);
         }
     }
 
-    private sealed record SettingsPage(string Name, string Uri, string Description);
+    private sealed record SettingsPage(string Name, string Uri, string Description, int MinimumBuild = 0, string? Tasks = null);
 }

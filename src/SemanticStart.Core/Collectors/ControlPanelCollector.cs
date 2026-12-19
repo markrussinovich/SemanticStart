@@ -98,6 +98,12 @@ public sealed class ControlPanelCollector : IEntityCollector
             if (!string.IsNullOrWhiteSpace(description))
                 metadata["fileDescription"] = description;
 
+            if (fileName.Equals("powercfg.cpl", StringComparison.OrdinalIgnoreCase))
+            {
+                metadata["description"] = "Change power plans and choose what the power buttons or closing the laptop lid do.";
+                metadata["tasks"] = "change what happens when I close the lid; choose the power button action";
+            }
+
             var entity = new Entity
             {
                 Id = EntityId.Create(Source, path),

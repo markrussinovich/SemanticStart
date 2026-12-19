@@ -347,7 +347,9 @@ public sealed class HeuristicProfileSynthesizer : IProfileSynthesizer
     /// </summary>
     private static IEnumerable<string> BuildTasks(Entity entity, IReadOnlyList<EnrichmentDocument> documents, string? described)
     {
-
+        if (entity.RawMetadata.TryGetValue("tasks", out var tasks))
+            foreach (var phrase in tasks.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                yield return phrase;
         foreach (var phrase in ExtractLabeledPhrases(documents, "Tasks")) yield return phrase;
         foreach (var phrase in IntentPhrases(entity.DisplayName + " " + described)) yield return phrase;
         yield return entity.Kind switch
